@@ -104,6 +104,7 @@ public abstract class AbstractAddOnsBrowserFragment<E extends AddOn> extends Fra
   @NonNull
   private ItemTouchHelper.SimpleCallback createItemTouchCallback(int itemDragDirectionFlags) {
     return new ItemTouchHelper.SimpleCallback(itemDragDirectionFlags, 0) {
+      private boolean mDragChangedOrder = false;
 
       @Override
       public int getDragDirs(
@@ -142,8 +143,19 @@ public abstract class AbstractAddOnsBrowserFragment<E extends AddOn> extends Fra
         if (!mIsSingleSelection) {
           ((AddOnsFactory.MultipleAddOnsFactory<E>) mFactory).setAddOnsOrder(mAllAddOns);
         }
+        mDragChangedOrder = true;
 
         return true;
+      }
+
+      @Override
+      public void clearView(
+          @NonNull RecyclerView recyclerView, @NonNull RecyclerView.ViewHolder viewHolder) {
+        super.clearView(recyclerView, viewHolder);
+        if (mDragChangedOrder) {
+          mDragChangedOrder = false;
+          onEnabledAddOnsChanged();
+        }
       }
 
       @Override
@@ -221,15 +233,15 @@ public abstract class AbstractAddOnsBrowserFragment<E extends AddOn> extends Fra
 
   @Override
   public boolean onOptionsItemSelected(MenuItem item) {
-    switch (item.getItemId()) {
-      case R.id.tweaks_menu_option:
-        onTweaksOptionSelected();
-        return true;
-      case R.id.add_on_market_search_menu_option:
-        if (mMarketSearchController != null) mMarketSearchController.searchForAddOns();
-        return true;
-      default:
-        return super.onOptionsItemSelected(item);
+    final int itemId = item.getItemId();
+    if (itemId == R.id.tweaks_menu_option) {
+      onTweaksOptionSelected();
+      return true;
+    } else if (itemId == R.id.add_on_market_search_menu_option) {
+      if (mMarketSearchController != null) mMarketSearchController.searchForAddOns();
+      return true;
+    } else {
+      return super.onOptionsItemSelected(item);
     }
   }
 
@@ -276,6 +288,8 @@ public abstract class AbstractAddOnsBrowserFragment<E extends AddOn> extends Fra
 
     return manager;
   }
+
+  protected void onEnabledAddOnsChanged() {}
 
   protected abstract void applyAddOnToDemoKeyboardView(
       @NonNull final E addOn, @NonNull final DemoAnyKeyboardView demoKeyboardView);
@@ -341,6 +355,7 @@ public abstract class AbstractAddOnsBrowserFragment<E extends AddOn> extends Fra
         }
       }
 
+      onEnabledAddOnsChanged();
       mRecyclerView.getAdapter().notifyItemChanged(getBindingAdapterPosition());
     }
   }

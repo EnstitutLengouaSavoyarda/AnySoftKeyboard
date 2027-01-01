@@ -2,7 +2,7 @@
 name: deployment
 on: deployment
 concurrency:
-  group: ${{ github.workflow }}-${{ github.ref }}-${{ github.event.deployment.task }}-${{ github.event.deployment.environment }}-${{ github.event.deployment.payload.previous_environment }}
+  group: ${{ github.workflow }}-${{ github.event.deployment.payload.refname || github.ref }}-${{ github.event.deployment.task }}-${{ github.event.deployment.environment }}-${{ github.event.deployment.payload.previous_environment }}
   cancel-in-progress: true
 env:
   TERM: dumb
@@ -22,6 +22,9 @@ jobs:
           token: ${{ secrets.BOT_SECRETS_R_GITHUB_TOKEN }}
           path: ${{ secrets.SECRETS_REPOSITORY_FOLDER }}
           ref: main
+      - uses: ./.github/actions/setup-hermetiq
+        env:
+          HERMETIQ_CRED_HELPER: ${{ secrets.HERMETIQ_CRED_HELPER }}
       - uses: bazel-contrib/setup-bazel@0.19.0
         with:
           bazelisk-cache: true
@@ -71,12 +74,6 @@ jobs:
         if: always()
         continue-on-error: true
         with:
-          name: deploy-logging
-          path: build/build-logging
-      - uses: actions/upload-artifact@v6.0.0
-        if: always()
-        continue-on-error: true
-        with:
           name: bundles
           path: outputs/bundle
       - uses: actions/upload-artifact@v6.0.0
@@ -110,7 +107,7 @@ jobs:
           token: ${{ secrets.BOT_MASTER_RW_GITHUB_TOKEN }}
       - name: "Derive tag and version from branch"
         run: |
-          VERSION_WITH_V=$(echo "${{ github.event.deployment.ref }}" | sed 's/release-branch-ime-//')
+          VERSION_WITH_V=$(echo "${{ github.event.deployment.payload.refname || github.event.deployment.ref }}" | sed 's/release-branch-ime-//')
           echo "VERSION_WITH_V=${VERSION_WITH_V}" >> $GITHUB_ENV
           TAG_NAME=$(echo "${VERSION_WITH_V}" | sed 's/^v//')
           echo "TAG_NAME=${TAG_NAME}" >> $GITHUB_ENV
@@ -159,7 +156,7 @@ jobs:
         run: |-
           MARKER_FILE="deployment/halt_deployment_marker"
           git config --global --add safe.directory "${PWD}"
-          BRANCH_NAME="${{ github.event.deployment.ref }}"
+          BRANCH_NAME="${{ github.event.deployment.payload.refname || github.event.deployment.ref }}"
           echo "Will create ${MARKER_FILE} to halt future releases in the branch '${BRANCH_NAME}'."
 
           # Check if marker file already exists

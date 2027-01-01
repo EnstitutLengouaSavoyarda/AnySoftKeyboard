@@ -6,8 +6,11 @@ import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.ArgumentMatchers.same;
 
 import android.content.Context;
+import android.content.res.Configuration;
+import android.content.res.Resources;
 import android.graphics.Point;
 import android.os.SystemClock;
+import android.util.DisplayMetrics;
 import android.view.Gravity;
 import android.view.MotionEvent;
 import androidx.annotation.CallSuper;
@@ -15,10 +18,13 @@ import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
 import com.anysoftkeyboard.AnySoftKeyboardRobolectricTestRunner;
 import com.anysoftkeyboard.ViewTestUtils;
+import com.anysoftkeyboard.addons.AddOnImpl;
+import com.anysoftkeyboard.api.KeyCodes;
 import com.anysoftkeyboard.keyboards.AnyKeyboard;
 import com.anysoftkeyboard.keyboards.Keyboard;
 import com.anysoftkeyboard.rx.TestRxSchedulers;
 import com.anysoftkeyboard.test.SharedPrefsHelper;
+import com.anysoftkeyboard.theme.KeyboardTheme;
 import com.anysoftkeyboard.theme.KeyboardThemeFactory;
 import com.menny.android.anysoftkeyboard.AnyApplication;
 import com.menny.android.anysoftkeyboard.R;
@@ -158,11 +164,11 @@ public class AnyKeyboardViewBaseTest {
     final Keyboard.Key key = findKey('f');
     KeyDrawableStateProvider provider =
         new KeyDrawableStateProvider(
-            R.attr.key_type_function,
-            R.attr.key_type_action,
-            R.attr.action_done,
-            R.attr.action_search,
-            R.attr.action_go);
+            com.anysoftkeyboard.api.R.attr.key_type_function,
+            com.anysoftkeyboard.api.R.attr.key_type_action,
+            com.anysoftkeyboard.api.R.attr.action_done,
+            com.anysoftkeyboard.api.R.attr.action_search,
+            com.anysoftkeyboard.api.R.attr.action_go);
     Assert.assertArrayEquals(provider.KEY_STATE_NORMAL, key.getCurrentDrawableState(provider));
 
     Point keyPoint = ViewTestUtils.getKeyCenterPoint(key);
@@ -187,11 +193,11 @@ public class AnyKeyboardViewBaseTest {
     final Keyboard.Key key = findKey('f');
     KeyDrawableStateProvider provider =
         new KeyDrawableStateProvider(
-            R.attr.key_type_function,
-            R.attr.key_type_action,
-            R.attr.action_done,
-            R.attr.action_search,
-            R.attr.action_go);
+            com.anysoftkeyboard.api.R.attr.key_type_function,
+            com.anysoftkeyboard.api.R.attr.key_type_action,
+            com.anysoftkeyboard.api.R.attr.action_done,
+            com.anysoftkeyboard.api.R.attr.action_search,
+            com.anysoftkeyboard.api.R.attr.action_go);
     Assert.assertArrayEquals(provider.KEY_STATE_NORMAL, key.getCurrentDrawableState(provider));
 
     Point keyPoint = ViewTestUtils.getKeyCenterPoint(key);
@@ -217,11 +223,11 @@ public class AnyKeyboardViewBaseTest {
     key.longPressCode = 'z';
     KeyDrawableStateProvider provider =
         new KeyDrawableStateProvider(
-            R.attr.key_type_function,
-            R.attr.key_type_action,
-            R.attr.action_done,
-            R.attr.action_search,
-            R.attr.action_go);
+            com.anysoftkeyboard.api.R.attr.key_type_function,
+            com.anysoftkeyboard.api.R.attr.key_type_action,
+            com.anysoftkeyboard.api.R.attr.action_done,
+            com.anysoftkeyboard.api.R.attr.action_search,
+            com.anysoftkeyboard.api.R.attr.action_go);
     Assert.assertArrayEquals(provider.KEY_STATE_NORMAL, key.getCurrentDrawableState(provider));
 
     Point keyPoint = ViewTestUtils.getKeyCenterPoint(key);
@@ -250,11 +256,11 @@ public class AnyKeyboardViewBaseTest {
     key.longPressCode = 'z';
     KeyDrawableStateProvider provider =
         new KeyDrawableStateProvider(
-            R.attr.key_type_function,
-            R.attr.key_type_action,
-            R.attr.action_done,
-            R.attr.action_search,
-            R.attr.action_go);
+            com.anysoftkeyboard.api.R.attr.key_type_function,
+            com.anysoftkeyboard.api.R.attr.key_type_action,
+            com.anysoftkeyboard.api.R.attr.action_done,
+            com.anysoftkeyboard.api.R.attr.action_search,
+            com.anysoftkeyboard.api.R.attr.action_go);
     Assert.assertArrayEquals(provider.KEY_STATE_NORMAL, key.getCurrentDrawableState(provider));
 
     Point keyPoint = ViewTestUtils.getKeyCenterPoint(key);
@@ -353,6 +359,222 @@ public class AnyKeyboardViewBaseTest {
 
     SharedPrefsHelper.setPrefsValue(R.string.settings_key_hint_size, "none");
     Assert.assertEquals(0, mUnderTest.mHintTextSizeMultiplier, 0);
+  }
+
+  @Test
+  public void testSpaceBarSlideMovesCursorWhenEnabled() {
+    enableSpaceBarSlide();
+    final AnyKeyboard.AnyKey space = requireFindKey(' ');
+    final Point center = ViewTestUtils.getKeyCenterPoint(space);
+    final int step = mUnderTest.mSharedPointerTrackersData.spaceBarSlideStepPx;
+
+    ViewTestUtils.navigateFromTo(
+        mUnderTest, center.x, center.y, center.x + 4 * step + step / 2, center.y, 600, true, true);
+
+    Mockito.verify(mMockKeyboardListener, Mockito.atLeast(3))
+        .onKey(eq(KeyCodes.ARROW_RIGHT), any(), Mockito.anyInt(), any(), Mockito.anyBoolean());
+    Mockito.verify(mMockKeyboardListener, Mockito.never())
+        .onKey(eq((int) ' '), any(), Mockito.anyInt(), any(), Mockito.anyBoolean());
+  }
+
+  @Test
+  public void testSpaceBarSlideDoesNotMoveCursorByDefault() {
+    Assert.assertFalse(mUnderTest.mSharedPointerTrackersData.spaceBarSlideMovesCursor);
+    final AnyKeyboard.AnyKey space = requireFindKey(' ');
+    final Point center = ViewTestUtils.getKeyCenterPoint(space);
+
+    ViewTestUtils.navigateFromTo(
+        mUnderTest, center.x, center.y, center.x + 20, center.y, 300, true, true);
+
+    Mockito.verify(mMockKeyboardListener, Mockito.never())
+        .onKey(eq(KeyCodes.ARROW_RIGHT), any(), Mockito.anyInt(), any(), Mockito.anyBoolean());
+  }
+
+  @Test
+  public void testSpaceBarSlideDoesNotStartOnPointerThatWasAlreadyReleased() {
+    enableSpaceBarSlide();
+    final AnyKeyboard.AnyKey space = requireFindKey(' ');
+    final Point center = ViewTestUtils.getKeyCenterPoint(space);
+    final int step = mUnderTest.mSharedPointerTrackersData.spaceBarSlideStepPx;
+    final long time = SystemClock.uptimeMillis();
+
+    final PointerTracker tracker = mUnderTest.getPointerTracker(0);
+    tracker.onDownEvent(center.x, center.y, time);
+    // this is what the pointers-queue does when another pointer forces a release:
+    // the space is typed, while the finger is still down.
+    tracker.onUpEvent(center.x, center.y, time + 10);
+    tracker.setAlreadyProcessed();
+    Mockito.verify(mMockKeyboardListener)
+        .onKey(eq((int) ' '), any(), Mockito.anyInt(), any(), Mockito.anyBoolean());
+
+    tracker.onMoveEvent(center.x + 5 * step, center.y, time + 100);
+    tracker.onMoveEvent(center.x - 5 * step, center.y, time + 200);
+
+    verifyNoArrowKeys();
+  }
+
+  @Test
+  public void testSecondFingerEndsSpaceBarSlide() {
+    enableSpaceBarSlide();
+    final AnyKeyboard.AnyKey space = requireFindKey(' ');
+    final Point center = ViewTestUtils.getKeyCenterPoint(space);
+    final Point otherKey = ViewTestUtils.getKeyCenterPoint(requireFindKey('q'));
+    final int step = mUnderTest.mSharedPointerTrackersData.spaceBarSlideStepPx;
+    final Point slideMiddle = new Point(center.x + 3 * step + step / 2, center.y);
+    final Point slideEnd = new Point(slideMiddle.x + 5 * step, center.y);
+
+    ViewTestUtils.navigateFromTo(mUnderTest, center, slideMiddle, 400, true, false);
+    Mockito.verify(mMockKeyboardListener, Mockito.atLeast(2))
+        .onKey(eq(KeyCodes.ARROW_RIGHT), any(), Mockito.anyInt(), any(), Mockito.anyBoolean());
+    Mockito.verify(mMockKeyboardListener, Mockito.never()).onRelease(KeyCodes.SPACE);
+    Mockito.clearInvocations(mMockKeyboardListener);
+
+    // a second finger goes down on another key, while the first keeps moving
+    ViewTestUtils.navigateFromTo(
+        mUnderTest,
+        Arrays.asList(
+            new ViewTestUtils.Finger(slideMiddle, slideEnd),
+            new ViewTestUtils.Finger(otherKey, otherKey)),
+        100, // shorter than a long-press
+        Arrays.asList(false, true),
+        Arrays.asList(true, true));
+
+    verifyNoArrowKeys();
+    // the slide ended once, and the first finger did not type a space or press other keys
+    Mockito.verify(mMockKeyboardListener).onRelease(KeyCodes.SPACE);
+    Mockito.verify(mMockKeyboardListener, Mockito.never())
+        .onKey(eq((int) ' '), any(), Mockito.anyInt(), any(), Mockito.anyBoolean());
+    Mockito.verify(mMockKeyboardListener).onPress('q');
+    Mockito.verify(mMockKeyboardListener).onPress(Mockito.anyInt());
+  }
+
+  @Test
+  public void testSpaceBarSlideDoesNotStartOnDiagonalMove() {
+    enableSpaceBarSlide();
+    final AnyKeyboard.AnyKey space = requireFindKey(' ');
+    final Point center = ViewTestUtils.getKeyCenterPoint(space);
+    final int step = mUnderTest.mSharedPointerTrackersData.spaceBarSlideStepPx;
+
+    // going up twice as fast as sideways: this is a swipe up, not a slide.
+    ViewTestUtils.navigateFromTo(
+        mUnderTest, center.x, center.y, center.x + 4 * step, center.y - 8 * step, 400, true, true);
+
+    verifyNoArrowKeys();
+  }
+
+  @Test
+  public void testSpaceBarSlideDoesNotStartAfterLeavingSpaceBar() {
+    enableSpaceBarSlide();
+    final AnyKeyboard.AnyKey space = requireFindKey(' ');
+    final Point center = ViewTestUtils.getKeyCenterPoint(space);
+    final Point above = new Point(center.x, center.y - space.height - space.height / 2);
+    // far enough sideways to be a mostly-horizontal move, measured from the down point.
+    final Point aboveAndAside = new Point(above.x + 3 * space.height, above.y);
+
+    ViewTestUtils.navigateFromTo(mUnderTest, center, above, 400, true, false);
+    ViewTestUtils.navigateFromTo(mUnderTest, above, aboveAndAside, 400, false, true);
+
+    verifyNoArrowKeys();
+  }
+
+  @Test
+  public void testSetKeyboardThemeReappliesSameThemeWhenDensityChanges() {
+    final KeyboardTheme theme =
+        AnyApplication.getKeyboardThemeFactory(getApplicationContext()).getEnabledAddOn();
+    final int initialNormalHeight = mUnderTest.getThemedKeyboardDimens().getNormalKeyHeight();
+    final float initialKeyTextSize = mUnderTest.getKeyTextSize();
+    final float initialLabelTextSize = mUnderTest.getLabelTextSize();
+    Assert.assertTrue(initialNormalHeight > 0);
+    Assert.assertTrue(initialKeyTextSize > 0f);
+
+    final Resources res = mUnderTest.getResources();
+    final Configuration highDensityConfig = new Configuration(res.getConfiguration());
+    highDensityConfig.densityDpi = 480;
+    highDensityConfig.screenWidthDp = 360;
+    highDensityConfig.screenHeightDp = 780;
+    highDensityConfig.smallestScreenWidthDp = 360;
+    final DisplayMetrics highDensityMetrics = new DisplayMetrics();
+    highDensityMetrics.setTo(res.getDisplayMetrics());
+    highDensityMetrics.density = 3.0f;
+    highDensityMetrics.scaledDensity = 3.0f;
+    highDensityMetrics.densityDpi = 480;
+    highDensityMetrics.widthPixels = 1080;
+    highDensityMetrics.heightPixels = 2340;
+    res.updateConfiguration(highDensityConfig, highDensityMetrics);
+
+    // Re-applying the exact same KeyboardTheme singleton must recalculate dimensions at 3.0x
+    // density
+    mUnderTest.setKeyboardTheme(theme);
+
+    Assert.assertTrue(
+        "Expected normal key height to scale up from " + initialNormalHeight,
+        mUnderTest.getThemedKeyboardDimens().getNormalKeyHeight() >= initialNormalHeight * 2);
+    Assert.assertTrue(
+        "Expected key text size to scale up from " + initialKeyTextSize,
+        mUnderTest.getKeyTextSize() >= initialKeyTextSize * 2f);
+    Assert.assertTrue(
+        "Expected label text size to scale up from " + initialLabelTextSize,
+        mUnderTest.getLabelTextSize() >= initialLabelTextSize * 2f);
+  }
+
+  @Test
+  public void testSetKeyboardThemeUsesLiveViewContextWhenThemeSingletonHasStaleDensity() {
+    final KeyboardThemeFactory factory =
+        AnyApplication.getKeyboardThemeFactory(getApplicationContext());
+    final KeyboardTheme theme = factory.getEnabledAddOn();
+    final KeyboardTheme fallbackTheme = factory.getFallbackTheme();
+
+    // Create a view whose own context is 480 dpi (3.0x)
+    final Configuration highDensityConfig =
+        new Configuration(getApplicationContext().getResources().getConfiguration());
+    highDensityConfig.densityDpi = 480;
+    highDensityConfig.screenWidthDp = 360;
+    highDensityConfig.screenHeightDp = 780;
+    highDensityConfig.smallestScreenWidthDp = 360;
+    final Context highDensityContext =
+        getApplicationContext().createConfigurationContext(highDensityConfig);
+    final DisplayMetrics highDensityMetrics = new DisplayMetrics();
+    highDensityMetrics.setTo(highDensityContext.getResources().getDisplayMetrics());
+    highDensityMetrics.density = 3.0f;
+    highDensityMetrics.scaledDensity = 3.0f;
+    highDensityMetrics.densityDpi = 480;
+    highDensityMetrics.widthPixels = 1080;
+    highDensityMetrics.heightPixels = 2340;
+    highDensityContext.getResources().updateConfiguration(highDensityConfig, highDensityMetrics);
+
+    // Poison theme & fallback theme singletons with a valid 160 dpi secondary-display config
+    final Configuration stale160DpiConfig = new Configuration(highDensityConfig);
+    stale160DpiConfig.densityDpi = 160;
+    stale160DpiConfig.screenWidthDp = 800;
+    stale160DpiConfig.screenHeightDp = 480;
+    stale160DpiConfig.smallestScreenWidthDp = 480;
+    ((AddOnImpl) theme).setNewConfiguration(stale160DpiConfig);
+    ((AddOnImpl) fallbackTheme).setNewConfiguration(stale160DpiConfig);
+
+    final AnyKeyboardViewBase highDensityView = createViewToTest(highDensityContext);
+    highDensityView.setKeyboardTheme(theme);
+
+    final int baseline160DpiHeight = mUnderTest.getThemedKeyboardDimens().getNormalKeyHeight();
+    Assert.assertTrue(
+        "Expected live 480 dpi view context to produce ~3x height (got "
+            + highDensityView.getThemedKeyboardDimens().getNormalKeyHeight()
+            + " vs 160dpi baseline "
+            + baseline160DpiHeight
+            + ")",
+        highDensityView.getThemedKeyboardDimens().getNormalKeyHeight() >= baseline160DpiHeight * 2);
+  }
+
+  private void enableSpaceBarSlide() {
+    SharedPrefsHelper.setPrefsValue(R.string.settings_key_space_bar_slide_moves_cursor, true);
+    TestRxSchedulers.drainAllTasks();
+    Assert.assertTrue(mUnderTest.mSharedPointerTrackersData.spaceBarSlideMovesCursor);
+  }
+
+  private void verifyNoArrowKeys() {
+    Mockito.verify(mMockKeyboardListener, Mockito.never())
+        .onKey(eq(KeyCodes.ARROW_RIGHT), any(), Mockito.anyInt(), any(), Mockito.anyBoolean());
+    Mockito.verify(mMockKeyboardListener, Mockito.never())
+        .onKey(eq(KeyCodes.ARROW_LEFT), any(), Mockito.anyInt(), any(), Mockito.anyBoolean());
   }
 
   @NonNull

@@ -248,6 +248,12 @@
     <string name="auto_pick_suggestion_aggressiveness_summary">Stig kröfuhörku: %s</string>
     <string name="use_contacts_dictionary">Orðasafn tengiliða</string>
     <string name="use_contacts_dictionary_on_summary">Stinga upp á nöfnum úr tengiliðalista</string>
+    <string name="radical_overlay_dir_title">Veldu möppu fyrir stofnatöflu (radicals)</string>
+    <string name="radical_overlay_dir_summary_picked">Nota möppuna: %1$s. Ýttu til að nota aðra möppu.</string>
+    <string name="radical_overlay_dir_summary_lost">Valin mappa er ekki lengur aðgengileg. Ýttu til að velja aftur.</string>
+    <string name="radical_overlay_reset_title">Frumstilla á sjálfgefna möppu</string>
+    <string name="radical_overlay_refresh_title">Endurlesa innfluttar stofnatöflur (radicals)</string>
+    <string name="radical_overlay_toast_pick_failed">Tókst ekki að vista val á möppu: %1$s</string>
     <string name="tweaks_group">Sérbreytingar</string>
     <string name="tweak_sound_group">Sérbreytingar tengdar hljóði</string>
     <string name="tweak_physical_keyboard_group">Sérbreytingar lyklaborðs</string>
@@ -468,26 +474,7 @@
     <string name="change_symbols_regular">123</string>
     <string name="select_keyboard_popup_title">Veldu lyklaborð</string>
     <!-- dictionaries -->
-    <string name="simley_key_name">Broskallalykill</string>
-    <string name="short_smiley_key_name">Styttri broskallalykill</string>
-    <string name="quick_text_kaomoji">Kaomoji</string>
     <string name="history_quick_text_key_name">Ferill</string>
-    <string name="default_quick_text_key_name">Einföld tjáningartákn</string>
-    <string name="unicode_quick_text_key_name">Tjáningartákn</string>
-    <string name="unicode_people_quick_text_key_name">Fólk</string>
-    <string name="unicode_gestures_quick_text_key_name">Bendingar</string>
-    <string name="unicode_accessories_quick_text_key_name">Fylgihlutir</string>
-    <string name="unicode_animals_quick_text_key_name">Dýr</string>
-    <string name="unicode_food_quick_text_key_name">Matur</string>
-    <string name="unicode_nature_quick_text_key_name">Náttúra</string>
-    <string name="unicode_transport_quick_text_key_name">Samgöngur</string>
-    <string name="unicode_signs_quick_text_key_name">Merki</string>
-    <string name="unicode_city_quick_text_key_name">Borg</string>
-    <string name="unicode_scape_quick_text_key_name">Senur</string>
-    <string name="unicode_activity_quick_text_key_name">Athafnir</string>
-    <string name="unicode_office_quick_text_key_name">Skrifstofa</string>
-    <string name="unicode_occasions_quick_text_key_name">Tilefni</string>
-    <string name="unicode_flags_quick_text_key_name">Fánar</string>
     <string name="multitap_timeout_title">Tímamörk milli margra áslátta</string>
     <string name="multitap_timeout_summary">Tímamörk á milli ásláttar lykla</string>
     <string name="settings_multitap_timeout_disabled">Óvirkt</string>
@@ -530,6 +517,9 @@
     <!-- User dictionary settings, The titlebar text of the User dictionary settings screen. -->
     <string name="user_dict_settings_titlebar">Orðasafn notanda</string>
     <string name="user_dict_editor">Orðaritill</string>
+    <!-- Ignored words dictionary settings -->
+    <string name="ignored_words_dict_settings_titlebar">Hunsuð orð</string>
+    <string name="ignored_words_dict_editor">Ritill fyrir hunsuð orð</string>
     <!-- abbreviations editor -->
     <string name="abbreviation_dict_settings_titlebar">Styttingaritill</string>
     <string name="abbreviation_dict_editor">Styttingaritill</string>
@@ -714,6 +704,7 @@
     <string name="user_dict_prefs_provider">Orð notanda</string>
     <string name="next_word_dict_prefs_provider">Næstu orð</string>
     <string name="abbreviation_dict_prefs_provider">Styttingar</string>
+    <string name="ignored_words_dict_prefs_provider">Hunsuð orð</string>
     <string name="pick_prefs_providers_to_backup">Af hverju viltu taka öryggisafrit?</string>
     <string name="pick_prefs_providers_to_restore">Hvað viltu endurheimta?</string>
     <string name="prefs_providers_operation_success">Tókst</string>
@@ -756,4 +747,9 @@
     <string name="touch_trajectory_correction_title">Leiðrétting snertiferils</string>
     <string name="touch_trajectory_correction_summary_on">Bættu nákvæmni lykla með því að sameina hnit snertingar og lyftingar við hraðan innslátt</string>
     <string name="touch_trajectory_correction_summary_off">Reiða sig einvörðungu á hnit lyftingar</string>
+    <!-- Holiday and Event Public Notices -->
+    <string name="public_notice_thanksgiving_title">Gleðilegan Þakkargjörðardag! 🦃</string>
+    <string name="public_notice_halloween_title">Hryllilega Hrekkjavöku! 🎃👻</string>
+    <string name="public_notice_new_year_title">Gleðilegt nýtt ár! 🎆✨</string>
+    <string name="public_notice_earth_day_title">Gleðilegan Jarðardag! 🌍🌱</string>
 </resources>

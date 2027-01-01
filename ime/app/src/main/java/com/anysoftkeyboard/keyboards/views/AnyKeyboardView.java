@@ -17,15 +17,19 @@
 package com.anysoftkeyboard.keyboards.views;
 
 import android.content.Context;
+import android.content.res.Configuration;
+import android.content.res.Resources;
 import android.graphics.Canvas;
 import android.graphics.Point;
 import android.graphics.drawable.Drawable;
 import android.os.SystemClock;
 import android.util.AttributeSet;
+import android.util.SparseArray;
 import android.view.GestureDetector;
 import android.view.MotionEvent;
 import android.view.animation.Animation;
 import androidx.annotation.NonNull;
+import androidx.annotation.Nullable;
 import com.anysoftkeyboard.addons.AddOn;
 import com.anysoftkeyboard.api.KeyCodes;
 import com.anysoftkeyboard.base.utils.Logger;
@@ -40,9 +44,16 @@ import com.anysoftkeyboard.keyboards.ExternalAnyKeyboard;
 import com.anysoftkeyboard.keyboards.Keyboard;
 import com.anysoftkeyboard.keyboards.Keyboard.Row;
 import com.anysoftkeyboard.prefs.AnimationsLevel;
+import com.anysoftkeyboard.prefs.RxSharedPrefs;
 import com.anysoftkeyboard.rx.GenericOnError;
 import com.anysoftkeyboard.theme.KeyboardTheme;
+import com.anysoftkeyboard.touchoffset.KeyCenterLookup;
+import com.anysoftkeyboard.touchoffset.KeyInfo;
+import com.anysoftkeyboard.touchoffset.TouchOffsetCalibrator;
+import com.anysoftkeyboard.touchoffset.TouchOffsetProvider;
+import com.anysoftkeyboard.touchoffset.android.TouchOffsetPersistence;
 import com.menny.android.anysoftkeyboard.AnyApplication;
+import com.menny.android.anysoftkeyboard.BuildConfig;
 import com.menny.android.anysoftkeyboard.R;
 import java.util.ArrayList;
 import java.util.List;
@@ -53,7 +64,18 @@ public class AnyKeyboardView extends AnyKeyboardViewWithExtraDraw
 
   private static final int DELAY_BEFORE_POPPING_UP_EXTENSION_KBD = 35; // milliseconds
   private static final String TAG = "ASKKbdView";
+  private static final float TOUCH_OFFSET_MAX_OFFSET_DP = 6f;
+  private static final float TOUCH_OFFSET_MAX_OUTLIER_DP = 25f;
   private final int mExtensionKeyboardPopupOffset;
+  private final TouchOffsetCalibrator mTouchOffsetCalibrator = new TouchOffsetCalibrator();
+  @Nullable private final TouchOffsetPersistence mTouchOffsetPersistence;
+  private final MutableKeyInfo mReusableTapKeyInfo = new MutableKeyInfo();
+  private final MutableKeyInfo mReusableLookupKeyInfo = new MutableKeyInfo();
+  private final SparseArray<Keyboard.Key> mKeysByNormalizedCode = new SparseArray<>();
+  private KeyCenterLookup mKeyCenterLookup = this::findKeyInfo;
+  private PointerTracker.TapListener mTapListener = this::onRawTap;
+  private boolean mTouchOffsetCalibrationEnabled;
+  @Nullable private String mActiveTouchOffsetProfileKey;
   private final Point mFirstTouchPoint = new Point(0, 0);
   private final GestureDetector mGestureDetector;
   private final int mWatermarkDimen;
@@ -128,6 +150,34 @@ public class AnyKeyboardView extends AnyKeyboardViewWithExtraDraw
             .subscribe(
                 sticky -> mIsStickyExtensionKeyboard = sticky,
                 GenericOnError.onError("settings_key_is_sticky_extesion_keyboard")));
+    if (isTouchOffsetCalibrationSupported()) {
+      final RxSharedPrefs prefs = AnyApplication.prefs(context);
+      mTouchOffsetPersistence =
+          new TouchOffsetPersistence(
+              context,
+              prefs,
+              prefs.getBoolean(
+                  R.string.settings_key_touch_offset_calibration,
+                  R.bool.settings_default_touch_offset_calibration),
+              mTouchOffsetCalibrator);
+      mDisposables.add(mTouchOffsetPersistence);
+      mDisposables.add(
+          mTouchOffsetPersistence
+              .getIsActive()
+              .subscribe(
+                  this::onTouchOffsetCalibrationEnabledChanged,
+                  GenericOnError.onError("settings_key_touch_offset_calibration")));
+    } else {
+      mTouchOffsetPersistence = null;
+    }
+  }
+
+  /**
+   * Returns whether this view participates in live touch-offset calibration and persistence.
+   * Preview-only views override this to {@code false}.
+   */
+  protected boolean isTouchOffsetCalibrationSupported() {
+    return true;
   }
 
   @Override
@@ -155,19 +205,197 @@ public class AnyKeyboardView extends AnyKeyboardViewWithExtraDraw
 
     mExtensionKeyboardYDismissPoint = getThemedKeyboardDimens().getNormalKeyHeight();
 
-    mGestureDrawingHelper =
-        GestureTypingPathDrawHelper.create(
-            this::invalidate,
-            GestureTrailTheme.fromThemeResource(
-                getContext(),
-                theme.getPackageContext(),
-                theme.getResourceMapping(),
-                theme.getGestureTrailThemeResId()));
+    final Context themeContext = resolveThemeContext(theme);
+    if (themeContext != null) {
+      mGestureDrawingHelper =
+          GestureTypingPathDrawHelper.create(
+              this::invalidate,
+              GestureTrailTheme.fromThemeResource(
+                  getContext(),
+                  themeContext,
+                  theme.getResourceMapping(),
+                  theme.getGestureTrailThemeResId()));
+    }
   }
 
   @Override
   protected KeyDetector createKeyDetector(final float slide) {
     return new ProximityKeyDetector();
+  }
+
+  /**
+   * Attaches or clears the {@link TouchOffsetProvider} used by the main keyboard's key detector.
+   * Popup mini-keyboards are not affected.
+   */
+  public void setTouchOffsetProvider(@Nullable TouchOffsetProvider provider) {
+    getKeyDetector().setTouchOffsetProvider(provider);
+  }
+
+  /**
+   * Returns the {@link TouchOffsetCalibrator} owned by this main keyboard view so higher-level IME
+   * components can commit or invalidate buffered words.
+   */
+  @NonNull
+  public TouchOffsetCalibrator getTouchOffsetCalibrator() {
+    return mTouchOffsetCalibrator;
+  }
+
+  /** Returns {@code true} if personalized touch offset calibration is currently enabled. */
+  public boolean isTouchOffsetCalibrationEnabled() {
+    return mTouchOffsetCalibrationEnabled;
+  }
+
+  private void onTouchOffsetCalibrationEnabledChanged(boolean enabled) {
+    mTouchOffsetCalibrationEnabled = enabled;
+    mTouchOffsetCalibrator.setEnabled(enabled);
+    mSharedPointerTrackersData.tapListener = enabled ? mTapListener : null;
+    if (enabled) {
+      if (getKeyDetector().getTouchOffsetProvider() == null) {
+        getKeyDetector().setTouchOffsetProvider(mTouchOffsetCalibrator);
+      }
+    } else if (getKeyDetector().getTouchOffsetProvider() == mTouchOffsetCalibrator) {
+      getKeyDetector().setTouchOffsetProvider(null);
+    }
+    Logger.d(
+        TAG,
+        "TouchOffset: enabledChanged=%s hasTapListener=%s activeProfile=%s",
+        enabled,
+        mSharedPointerTrackersData.tapListener != null,
+        mActiveTouchOffsetProfileKey);
+  }
+
+  private void onRawTap(
+      int rawContentX, int rawContentY, @NonNull Keyboard.Key key, int codePoint) {
+    if (!mTouchOffsetCalibrationEnabled) return;
+    final AnyKeyboard keyboard = getKeyboard();
+    final boolean innerWordLetter = keyboard != null && keyboard.isInnerWordLetter(codePoint);
+    if (!innerWordLetter) {
+      if (BuildConfig.DEBUG) {
+        Logger.d(
+            TAG,
+            "TouchOffset: onRawTap ignored (hasKeyboard=%s innerWord=%s)",
+            keyboard != null,
+            false);
+      }
+      return;
+    }
+    final float centerX = key.x + (key.width / 2f);
+    final float centerY = key.y + (key.height / 2f);
+    mReusableTapKeyInfo.set(centerX, centerY, key.width, codePoint);
+    mTouchOffsetCalibrator.recordTap(rawContentX, rawContentY, mReusableTapKeyInfo);
+    if (BuildConfig.DEBUG) {
+      Logger.d(
+          TAG,
+          "TouchOffset: onRawTap raw=(%d,%d) center=(%.1f,%.1f) err=(%.1f,%.1f)",
+          rawContentX,
+          rawContentY,
+          centerX,
+          centerY,
+          centerX - rawContentX,
+          centerY - rawContentY);
+    }
+  }
+
+  @Override
+  public void commitTouchOffsetWord(
+      @NonNull CharSequence typedWord, @NonNull CharSequence committedWord) {
+    if (!mTouchOffsetCalibrationEnabled || getKeyboard() == null) {
+      if (BuildConfig.DEBUG) {
+        Logger.d(
+            TAG,
+            "TouchOffset: commitTouchOffsetWord skipped enabled=%s hasKeyboard=%s",
+            mTouchOffsetCalibrationEnabled,
+            getKeyboard() != null);
+      }
+      mTouchOffsetCalibrator.invalidateWord();
+      return;
+    }
+    final boolean stateChanged =
+        mTouchOffsetCalibrator.commitWord(typedWord, committedWord, mKeyCenterLookup);
+    if (BuildConfig.DEBUG) {
+      Logger.d(
+          TAG,
+          "TouchOffset: commitTouchOffsetWord profile=%s typedLen=%d committedLen=%d"
+              + " stateChanged=%s",
+          mActiveTouchOffsetProfileKey,
+          typedWord.length(),
+          committedWord.length(),
+          stateChanged);
+    }
+    if (mTouchOffsetPersistence != null && stateChanged) {
+      mTouchOffsetPersistence.markDirty();
+    }
+  }
+
+  @Override
+  public void invalidateTouchOffsetWord() {
+    if (mTouchOffsetCalibrationEnabled) {
+      Logger.d(TAG, "TouchOffset: invalidateTouchOffsetWord");
+    }
+    mTouchOffsetCalibrator.invalidateWord();
+  }
+
+  @Override
+  public void flushTouchOffsetProfiles() {
+    Logger.d(
+        TAG,
+        "TouchOffset: flushTouchOffsetProfiles hasPersistence=%s",
+        mTouchOffsetPersistence != null);
+    if (mTouchOffsetPersistence != null) {
+      mTouchOffsetPersistence.flush();
+    }
+  }
+
+  @Nullable
+  private KeyInfo findKeyInfo(int codePoint) {
+    if (getKeyboard() == null) return null;
+    final Keyboard.Key key = mKeysByNormalizedCode.get(normalizeLetterCodePoint(codePoint));
+    if (key == null) return null;
+    mReusableLookupKeyInfo.set(
+        key.x + (key.width / 2f), key.y + (key.height / 2f), key.width, key.getPrimaryCode());
+    return mReusableLookupKeyInfo;
+  }
+
+  private static int normalizeLetterCodePoint(int codePoint) {
+    return Character.toLowerCase(Character.toUpperCase(codePoint));
+  }
+
+  private void configureTouchOffsetProfile(@Nullable AnyKeyboard keyboard) {
+    configureTouchOffsetProfile(keyboard, getResources().getConfiguration().orientation);
+  }
+
+  private void configureTouchOffsetProfile(@Nullable AnyKeyboard keyboard, int orientation) {
+    if (!isTouchOffsetCalibrationSupported() || keyboard == null) {
+      mActiveTouchOffsetProfileKey = null;
+      mTouchOffsetCalibrator.invalidateWord();
+      return;
+    }
+    final int viewContentWidth = Math.max(0, getWidth() - getPaddingLeft() - getPaddingRight());
+    final int viewContentHeight = Math.max(0, getHeight() - getPaddingTop() - getPaddingBottom());
+    final float keyboardWidthPx =
+        keyboard.getMinWidth() > 0 ? keyboard.getMinWidth() : viewContentWidth;
+    final float keyboardHeightPx =
+        keyboard.getHeight() > 0 ? keyboard.getHeight() : viewContentHeight;
+    final float density = Math.max(0f, getResources().getDisplayMetrics().density);
+    final float maxOffsetPx = TOUCH_OFFSET_MAX_OFFSET_DP * density;
+    final float maxOutlierPx = TOUCH_OFFSET_MAX_OUTLIER_DP * density;
+    final String profileKey = buildTouchOffsetProfileKey(orientation, keyboard);
+    mActiveTouchOffsetProfileKey = profileKey;
+    mTouchOffsetCalibrator.configureProfile(
+        profileKey, keyboardWidthPx, keyboardHeightPx, maxOffsetPx, maxOutlierPx);
+  }
+
+  @NonNull
+  static String buildTouchOffsetProfileKey(
+      @NonNull Resources resources, @NonNull AnyKeyboard keyboard) {
+    return buildTouchOffsetProfileKey(resources.getConfiguration().orientation, keyboard);
+  }
+
+  @NonNull
+  static String buildTouchOffsetProfileKey(int orientation, @NonNull AnyKeyboard keyboard) {
+    final String orientationName =
+        orientation == Configuration.ORIENTATION_LANDSCAPE ? "landscape" : "portrait";
+    return orientationName + ":" + keyboard.getCondenseType().name();
   }
 
   @Override
@@ -194,21 +422,71 @@ public class AnyKeyboardView extends AnyKeyboardViewWithExtraDraw
     super.setKeyboard(newKeyboard, verticalCorrection);
     setProximityCorrectionEnabled(true);
 
-    // looking for the space-bar, so I'll be able to detect swipes starting
-    // at it
+    // Index keys by normalized primary code for fast lookup and locate the space-bar in one pass.
+    // First matching key wins when duplicate primary codes exist.
+    final List<Keyboard.Key> keys = newKeyboard.getKeys();
+    mKeysByNormalizedCode.clear();
     mSpaceBarKey = null;
-    for (Keyboard.Key aKey : newKeyboard.getKeys()) {
-      if (aKey.getPrimaryCode() == KeyCodes.SPACE) {
+    for (int i = 0, count = keys.size(); i < count; i++) {
+      final Keyboard.Key aKey = keys.get(i);
+      final int primaryCode = aKey.getPrimaryCode();
+      if (mSpaceBarKey == null && primaryCode == KeyCodes.SPACE) {
         mSpaceBarKey = aKey;
-        break;
+      }
+      if (primaryCode > 0) {
+        final int normalizedCode = normalizeLetterCodePoint(primaryCode);
+        if (mKeysByNormalizedCode.indexOfKey(normalizedCode) < 0) {
+          mKeysByNormalizedCode.put(normalizedCode, aKey);
+        }
       }
     }
 
-    final Keyboard.Key lastKey = newKeyboard.getKeys().get(newKeyboard.getKeys().size() - 1);
+    final Keyboard.Key lastKey = keys.get(keys.size() - 1);
     mWatermarkEdgeX = Keyboard.Key.getEndX(lastKey);
-    mDismissYValue =
-        newKeyboard.getHeight()
-            + getResources().getDimensionPixelOffset(R.dimen.dismiss_keyboard_point);
+    updateDismissYValue(newKeyboard);
+    // Rebind to `this` on keyboard attach so spied views in tests do not dispatch to an unattached
+    // pre-spy instance.
+    mKeyCenterLookup = this::findKeyInfo;
+    mTapListener = this::onRawTap;
+    mSharedPointerTrackersData.tapListener =
+        (isTouchOffsetCalibrationSupported() && mTouchOffsetCalibrationEnabled)
+            ? mTapListener
+            : null;
+    configureTouchOffsetProfile(newKeyboard);
+  }
+
+  /**
+   * The Y coordinate (in this view's coordinates) below which a downward drag dismisses the
+   * keyboard. Anchored to the keyboard's bottom edge plus a small margin, but always clamped inside
+   * the view's touchable area so the gesture stays reachable even when the bottom padding is tiny
+   * (e.g. edge-to-edge on newer Android where the nav bar doesn't add padding).
+   */
+  private void updateDismissYValue(@Nullable AnyKeyboard keyboard) {
+    final int keyboardBottom = getPaddingTop() + (keyboard != null ? keyboard.getHeight() : 0);
+    final int margin = getResources().getDimensionPixelOffset(R.dimen.dismiss_keyboard_point);
+    int dismissY = keyboardBottom + margin;
+    final int viewHeight = getHeight();
+    if (viewHeight > 0) {
+      // keep at least 1px of touchable space below the keys, but never beyond the view bottom
+      dismissY = Math.min(dismissY, viewHeight - 1);
+      dismissY = Math.max(dismissY, keyboardBottom);
+    }
+    mDismissYValue = dismissY;
+  }
+
+  @Override
+  public void onSizeChanged(int w, int h, int oldw, int oldh) {
+    super.onSizeChanged(w, h, oldw, oldh);
+    // the touchable area changed (rotation, insets, nav bar) - re-anchor the dismiss line
+    updateDismissYValue(getKeyboard());
+  }
+
+  @Override
+  protected void onConfigurationChanged(Configuration newConfig) {
+    super.onConfigurationChanged(newConfig);
+    if (getKeyboard() != null) {
+      configureTouchOffsetProfile(getKeyboard(), newConfig.orientation);
+    }
   }
 
   @Override
@@ -420,6 +698,22 @@ public class AnyKeyboardView extends AnyKeyboardViewWithExtraDraw
   }
 
   @Override
+  public boolean resetInputView() {
+    mTouchOffsetCalibrator.invalidateWord();
+    return super.resetInputView();
+  }
+
+  @Override
+  public void onViewNotRequired() {
+    if (mTouchOffsetPersistence != null) {
+      mTouchOffsetPersistence.flush();
+    }
+    mSharedPointerTrackersData.tapListener = null;
+    mTouchOffsetCalibrator.invalidateWord();
+    super.onViewNotRequired();
+  }
+
+  @Override
   public void setWatermark(@NonNull List<Drawable> watermarks) {
     mWatermarks.clear();
     mWatermarks.addAll(watermarks);
@@ -427,5 +721,39 @@ public class AnyKeyboardView extends AnyKeyboardViewWithExtraDraw
       watermark.setBounds(0, 0, mWatermarkDimen, mWatermarkDimen);
     }
     invalidate();
+  }
+
+  private static final class MutableKeyInfo implements KeyInfo {
+    private float mCenterX;
+    private float mCenterY;
+    private float mWidth;
+    private int mCodePoint;
+
+    void set(float centerX, float centerY, float width, int codePoint) {
+      mCenterX = centerX;
+      mCenterY = centerY;
+      mWidth = width;
+      mCodePoint = codePoint;
+    }
+
+    @Override
+    public float getCenterX() {
+      return mCenterX;
+    }
+
+    @Override
+    public float getCenterY() {
+      return mCenterY;
+    }
+
+    @Override
+    public float getWidth() {
+      return mWidth;
+    }
+
+    @Override
+    public int getCodePoint() {
+      return mCodePoint;
+    }
   }
 }

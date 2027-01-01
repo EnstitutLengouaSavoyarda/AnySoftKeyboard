@@ -124,13 +124,7 @@ public class CandidateView extends View implements ThemeableChild {
 
   @VisibleForTesting
   static OverlayData getNormalizedOverlayData(OverlayData overlay) {
-    if (overlay.getPrimaryDarkColor() != Color.TRANSPARENT
-        || overlay.getSecondaryTextColor() != Color.TRANSPARENT) {
-      return OverlayDataNormalizer.normalize(
-          overlay, 96, overlay.getPrimaryDarkColor(), overlay.getSecondaryTextColor());
-    } else {
-      return overlay;
-    }
+    return OverlayDataNormalizer.normalizeSecondary(overlay);
   }
 
   @Override
@@ -138,11 +132,9 @@ public class CandidateView extends View implements ThemeableChild {
     final Context context = getContext();
     final AddOn.AddOnResourceMapping remoteAttrs = theme.getResourceMapping();
     final int[] remoteStyleableArray =
-        remoteAttrs.getRemoteStyleableArrayFromLocal(R.styleable.AnyKeyboardViewTheme);
-    TypedArray a =
-        theme
-            .getPackageContext()
-            .obtainStyledAttributes(theme.getThemeResId(), remoteStyleableArray);
+        remoteAttrs.getRemoteStyleableArrayFromLocal(
+            com.anysoftkeyboard.api.R.styleable.AnyKeyboardViewTheme);
+    final Context themeContext = AnyKeyboardViewBase.resolveThemeContext(context, theme);
     mThemeOverlayCombiner.setThemeTextColor(
         new ColorStateList(
             new int[][] {{0}},
@@ -160,16 +152,18 @@ public class CandidateView extends View implements ThemeableChild {
     float fontSizePixel =
         context.getResources().getDimensionPixelSize(R.dimen.candidate_font_height);
 
-    final int resolvedAttrsCount = a.getIndexCount();
-    for (int attrIndex = 0; attrIndex < resolvedAttrsCount; attrIndex++) {
-      final int remoteIndex = a.getIndex(attrIndex);
-      try {
-        switch (remoteAttrs.getLocalAttrId(remoteStyleableArray[remoteIndex])) {
-          case R.attr.suggestionNormalTextColor:
+    if (themeContext != null) {
+      TypedArray a =
+          themeContext.obtainStyledAttributes(theme.getThemeResId(), remoteStyleableArray);
+      final int resolvedAttrsCount = a.getIndexCount();
+      for (int attrIndex = 0; attrIndex < resolvedAttrsCount; attrIndex++) {
+        final int remoteIndex = a.getIndex(attrIndex);
+        try {
+          final int localAttrId = remoteAttrs.getLocalAttrId(remoteStyleableArray[remoteIndex]);
+          if (localAttrId == com.anysoftkeyboard.api.R.attr.suggestionNormalTextColor) {
             mThemeOverlayCombiner.setThemeNameTextColor(
                 a.getColor(remoteIndex, ContextCompat.getColor(context, R.color.candidate_normal)));
-            break;
-          case R.attr.suggestionRecommendedTextColor:
+          } else if (localAttrId == com.anysoftkeyboard.api.R.attr.suggestionRecommendedTextColor) {
             mThemeOverlayCombiner.setThemeTextColor(
                 new ColorStateList(
                     new int[][] {{0}},
@@ -178,24 +172,18 @@ public class CandidateView extends View implements ThemeableChild {
                           remoteIndex,
                           ContextCompat.getColor(context, R.color.candidate_recommended))
                     }));
-            break;
-          case R.attr.suggestionOthersTextColor:
+          } else if (localAttrId == com.anysoftkeyboard.api.R.attr.suggestionOthersTextColor) {
             mThemeOverlayCombiner.setThemeHintTextColor(
                 a.getColor(remoteIndex, ContextCompat.getColor(context, R.color.candidate_other)));
-            break;
-          case R.attr.suggestionDividerImage:
+          } else if (localAttrId == com.anysoftkeyboard.api.R.attr.suggestionDividerImage) {
             mDivider = a.getDrawable(remoteIndex);
-            break;
-          case R.attr.suggestionCloseImage:
+          } else if (localAttrId == com.anysoftkeyboard.api.R.attr.suggestionCloseImage) {
             mCloseDrawable = a.getDrawable(remoteIndex);
-            break;
-          case R.attr.suggestionTextSize:
+          } else if (localAttrId == com.anysoftkeyboard.api.R.attr.suggestionTextSize) {
             fontSizePixel = a.getDimension(remoteIndex, fontSizePixel);
-            break;
-          case R.attr.suggestionWordXGap:
+          } else if (localAttrId == com.anysoftkeyboard.api.R.attr.suggestionWordXGap) {
             mHorizontalGap = a.getDimension(remoteIndex, mHorizontalGap);
-            break;
-          case R.attr.suggestionBackgroundImage:
+          } else if (localAttrId == com.anysoftkeyboard.api.R.attr.suggestionBackgroundImage) {
             final Drawable stripImage = a.getDrawable(remoteIndex);
             if (stripImage != null) {
               setBackgroundColor(Color.TRANSPARENT);
@@ -203,20 +191,18 @@ public class CandidateView extends View implements ThemeableChild {
               setBackgroundDrawable(
                   mThemeOverlayCombiner.getThemeResources().getKeyboardBackground());
             }
-            break;
-          case R.attr.suggestionSelectionHighlight:
+          } else if (localAttrId == com.anysoftkeyboard.api.R.attr.suggestionSelectionHighlight) {
             mSelectionHighlight = a.getDrawable(remoteIndex);
-            break;
-          case R.attr.backgroundDimAmount:
+          } else if (localAttrId == com.anysoftkeyboard.api.R.attr.backgroundDimAmount) {
             mBackgroundDimAmount =
                 a.getFloat(remoteIndex, AnyKeyboardViewBase.DEFAULT_BACKGROUND_DIM_AMOUNT);
-            break;
+          }
+        } catch (Exception e) {
+          Logger.w(TAG, "Got an exception while reading theme data", e);
         }
-      } catch (Exception e) {
-        Logger.w(TAG, "Got an exception while reading theme data", e);
       }
+      a.recycle();
     }
-    a.recycle();
 
     if (mDivider == null) {
       mDivider = ContextCompat.getDrawable(context, R.drawable.dark_suggestions_divider);

@@ -1,6 +1,7 @@
 load("@aspect_rules_js//js:defs.bzl", "js_binary")
 load("//js:ts.bzl", "ts_library")
 load("//js:ts_test.bzl", "ts_test")
+load("//tools:linters.bzl", "buildifier_package_test")
 
 ts_library(
     name = "tools_utils",
@@ -116,7 +117,7 @@ ts_library(
 js_binary(
     name = "localization_tools",
     data = [":cli"],
-    entry_point = "index.js",
+    entry_point = ":cli",
 )
 
 ts_test(
@@ -140,8 +141,8 @@ ts_test(
     entry_point = "clean_empty_translations.test.ts",
     deps = [
         ":clean_empty_translations",
-        "//:node_modules/@types/mock-fs",
         "//:node_modules/@types/node",
-        "//:node_modules/mock-fs",
     ],
 )
+
+buildifier_package_test()

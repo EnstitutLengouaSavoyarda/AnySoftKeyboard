@@ -1,7 +1,6 @@
 package com.menny.android.anysoftkeyboard;
 
 import static androidx.test.core.app.ApplicationProvider.getApplicationContext;
-import static org.robolectric.annotation.Config.OLDEST_SDK;
 
 import android.app.Application;
 import android.os.Build;
@@ -24,6 +23,7 @@ import com.anysoftkeyboard.devicespecific.DeviceSpecificV26;
 import com.anysoftkeyboard.devicespecific.DeviceSpecificV28;
 import com.anysoftkeyboard.devicespecific.DeviceSpecificV29;
 import com.anysoftkeyboard.devicespecific.DeviceSpecificV33;
+import com.anysoftkeyboard.devicespecific.DeviceSpecificV34;
 import com.anysoftkeyboard.devicespecific.PressVibrator;
 import com.anysoftkeyboard.devicespecific.PressVibratorV1;
 import com.anysoftkeyboard.devicespecific.PressVibratorV26;
@@ -76,9 +76,9 @@ public abstract class AnyApplicationDeviceSpecificAllSdkTest {
           DeviceSpecificV29.class,
           DeviceSpecificV29.class,
           DeviceSpecificV33.class,
-          DeviceSpecificV33.class,
-          DeviceSpecificV33.class,
-          DeviceSpecificV33.class);
+          DeviceSpecificV34.class,
+          DeviceSpecificV34.class,
+          DeviceSpecificV34.class);
 
   private final List<Class<? extends Clipboard>> mExpectedClipboardClass =
       Arrays.asList(
@@ -227,15 +227,6 @@ public abstract class AnyApplicationDeviceSpecificAllSdkTest {
     Assert.assertNotNull(pressVibrator);
     Assert.assertSame(
         mExpectedPressVibratorClass.get(Build.VERSION.SDK_INT), pressVibrator.getClass());
-  }
-
-  public static class AnyApplicationDeviceSpecificAllSdkShard1Test
-      extends AnyApplicationDeviceSpecificAllSdkTest {
-    @Test
-    @Config(minSdk = OLDEST_SDK, maxSdk = 23)
-    public void testCreateDeviceSpecificImplementation() {
-      testCreateDeviceSpecificImplementationImpl();
-    }
   }
 
   public static class AnyApplicationDeviceSpecificAllSdkShard2Test

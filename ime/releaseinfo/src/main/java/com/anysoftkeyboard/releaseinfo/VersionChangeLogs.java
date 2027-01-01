@@ -13,6 +13,34 @@ public class VersionChangeLogs {
     log.add(
         new VersionChangeLog(
             1,
+            14,
+            "r2",
+            Uri.parse("https://github.com/AnySoftKeyboard/AnySoftKeyboard/milestone/97"),
+            "Personalized touch offset calibration adapts key touch detection to your tap drift,"
+                + " with a settings screen to inspect and reset profiles.",
+            "Minimum Android version N (7.0, API level 24).",
+            "Continued codebase modularization (:ime:keyboards) and stability improvements.",
+            "YABTU."));
+
+    log.add(
+        new VersionChangeLog(
+            1,
+            14,
+            "",
+            Uri.parse("https://github.com/AnySoftKeyboard/AnySoftKeyboard/milestone/96"),
+            "Move the cursor by sliding along the space bar.",
+            "Option to ignore unwanted words from the main dictionary.",
+            "Native predictive-back support and swipe-down-to-hide fixes on Android 15+.",
+            "Smaller app size via resource shrinking and modularization.",
+            "Support for radical-based input methods. Traditional Chinese pack coming.",
+            "Updated emoji support/layouts and new Unicode currency symbols quick-text tab.",
+            "Clipboard popup theme and auto-close fixes, plus suggestion and crash fixes.",
+            "YABTU.",
+            "Updated translations from the community (at crowdin.net)."));
+
+    log.add(
+        new VersionChangeLog(
+            1,
             13,
             "",
             Uri.parse("https://github.com/AnySoftKeyboard/AnySoftKeyboard/milestone/95"),

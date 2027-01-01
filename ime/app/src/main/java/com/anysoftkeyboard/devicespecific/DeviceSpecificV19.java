@@ -19,8 +19,11 @@ package com.anysoftkeyboard.devicespecific;
 import android.content.Context;
 import android.view.GestureDetector;
 import android.view.inputmethod.InputMethodSubtype;
+import androidx.annotation.NonNull;
+import androidx.annotation.Nullable;
 
-public class DeviceSpecificV19 extends DeviceSpecificV16 {
+// Unsupported API level
+public abstract class DeviceSpecificV19 extends DeviceSpecificV16 {
   @Override
   public String getApiLevel() {
     return "DeviceSpecificV19";
@@ -32,13 +35,22 @@ public class DeviceSpecificV19 extends DeviceSpecificV16 {
   }
 
   @Override
-  protected InputMethodSubtype createSubtype(String locale, CharSequence keyboardId) {
-    return buildAndFillSubtypeBuilder(locale, keyboardId).build();
+  protected InputMethodSubtype createSubtype(
+      @NonNull String locale,
+      @NonNull CharSequence keyboardId,
+      @Nullable CharSequence keyboardName) {
+    return buildAndFillSubtypeBuilder(locale, keyboardId, keyboardName).build();
+  }
+
+  protected InputMethodSubtype.InputMethodSubtypeBuilder createSubtypeBuilder() {
+    return new InputMethodSubtype.InputMethodSubtypeBuilder();
   }
 
   protected InputMethodSubtype.InputMethodSubtypeBuilder buildAndFillSubtypeBuilder(
-      String locale, CharSequence keyboardId) {
-    return new InputMethodSubtype.InputMethodSubtypeBuilder()
+      @NonNull String locale,
+      @NonNull CharSequence keyboardId,
+      @Nullable CharSequence keyboardName) {
+    return createSubtypeBuilder()
         .setSubtypeNameResId(0)
         .setSubtypeId(calculateSubtypeIdFromKeyboardId(keyboardId))
         .setIsAsciiCapable(true)
@@ -53,6 +65,7 @@ public class DeviceSpecificV19 extends DeviceSpecificV16 {
       hash = hash * 31L + keyboardId.charAt(i);
     }
 
-    return (int) (hash ^ (hash >>> 32));
+    int subtypeId = (int) (hash ^ (hash >>> 32));
+    return subtypeId != 0 ? subtypeId : 1;
   }
 }

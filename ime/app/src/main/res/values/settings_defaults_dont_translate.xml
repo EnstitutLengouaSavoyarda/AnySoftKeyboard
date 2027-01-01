@@ -53,6 +53,8 @@
 
     <bool name="settings_default_gesture_typing">false</bool>
     <bool name="settings_default_touch_trajectory_correction">true</bool>
+    <bool name="settings_default_touch_offset_calibration">false</bool>
+    <bool name="settings_default_space_bar_slide_moves_cursor">false</bool>
 
     <string name="settings_default_swipe_velocity_threshold">380</string>
     <string name="settings_default_swipe_distance_threshold">140</string>
@@ -63,7 +65,6 @@
     <string name="settings_default_force_locale_setting">System</string>
 
     <string name="settings_default_keyboard_id">@string/main_english_keyboard_id</string>
-    <string name="settings_default_quick_text_key_id">698b8c20-19df-11e1-bddb-0800200c9a66</string>
     <string name="settings_default_top_row_key">5d945f40-ded5-11e0-9572-0800200c9a66</string>
     <string name="settings_default_keyboard_theme_key">8774f99e-fb4a-49fa-b8d0-4083f762250a</string>
     <string name="settings_default_ext_keyboard_key">6f1ecea0-dee2-11e0-9572-0800200c9a66</string>

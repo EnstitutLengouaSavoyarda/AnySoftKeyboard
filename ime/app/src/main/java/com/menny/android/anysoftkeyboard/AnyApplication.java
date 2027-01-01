@@ -26,22 +26,27 @@ import android.content.res.Configuration;
 import android.content.res.Resources;
 import android.graphics.drawable.Drawable;
 import android.os.Build;
+import android.os.Looper;
 import androidx.annotation.CallSuper;
 import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
+import androidx.annotation.VisibleForTesting;
 import androidx.appcompat.app.AppCompatDelegate;
 import androidx.core.util.Pair;
+import com.anysoftkeyboard.addons.AddOnImpl;
 import com.anysoftkeyboard.addons.AddOnsFactory;
 import com.anysoftkeyboard.android.NightMode;
 import com.anysoftkeyboard.base.utils.Logger;
 import com.anysoftkeyboard.base.utils.NullLogProvider;
 import com.anysoftkeyboard.chewbacca.ChewbaccaUncaughtExceptionHandler;
 import com.anysoftkeyboard.devicespecific.DeviceSpecific;
-import com.anysoftkeyboard.devicespecific.DeviceSpecificV19;
 import com.anysoftkeyboard.devicespecific.DeviceSpecificV24;
 import com.anysoftkeyboard.devicespecific.DeviceSpecificV26;
 import com.anysoftkeyboard.devicespecific.DeviceSpecificV28;
 import com.anysoftkeyboard.devicespecific.DeviceSpecificV29;
+import com.anysoftkeyboard.devicespecific.DeviceSpecificV33;
+import com.anysoftkeyboard.devicespecific.DeviceSpecificV34;
+import com.anysoftkeyboard.devicespecific.DeviceSpecificV37;
 import com.anysoftkeyboard.dictionaries.ExternalDictionaryFactory;
 import com.anysoftkeyboard.keyboardextensions.KeyboardExtension;
 import com.anysoftkeyboard.keyboardextensions.KeyboardExtensionFactory;
@@ -166,12 +171,13 @@ public class AnyApplication extends Application {
   }
 
   private static DeviceSpecific createDeviceSpecificImplementation() {
-    if (Build.VERSION.SDK_INT < 24) return new DeviceSpecificV19();
     if (Build.VERSION.SDK_INT < 26) return new DeviceSpecificV24();
     if (Build.VERSION.SDK_INT < 28) return new DeviceSpecificV26();
     if (Build.VERSION.SDK_INT < 29) return new DeviceSpecificV28();
     if (Build.VERSION.SDK_INT < 33) return new DeviceSpecificV29();
-    return new com.anysoftkeyboard.devicespecific.DeviceSpecificV33();
+    if (Build.VERSION.SDK_INT < 34) return new DeviceSpecificV33();
+    if (Build.VERSION.SDK_INT < 37) return new DeviceSpecificV34();
+    return new DeviceSpecificV37();
   }
 
   @Override
@@ -197,7 +203,7 @@ public class AnyApplication extends Application {
             + " concrete class "
             + msDeviceSpecific.getClass().getName());
 
-    mRxSharedPrefs = new RxSharedPrefs(this, this::prefsAutoRestoreFunction);
+    mRxSharedPrefs = createRxSharedPrefs();
 
     mKeyboardFactory = createKeyboardFactory();
     mExternalDictionaryFactory = createExternalDictionaryFactory();
@@ -239,6 +245,16 @@ public class AnyApplication extends Application {
 
     mPublicNotices = new ArrayList<>(EasterEggs.create());
     mPublicNotices.addAll(Notices.create(this));
+  }
+
+  @VisibleForTesting
+  protected RxSharedPrefs createRxSharedPrefs() {
+    return new RxSharedPrefs(this, this::prefsAutoRestoreFunction);
+  }
+
+  @VisibleForTesting
+  protected void resetRxSharedPrefs() {
+    mRxSharedPrefs = createRxSharedPrefs();
   }
 
   private void onSharedPreferencesReady(@NonNull SharedPreferences sp) {
@@ -286,17 +302,46 @@ public class AnyApplication extends Application {
   }
 
   public void setNewConfigurationToAllAddOns(@NonNull Configuration newConfiguration) {
+    updateAllAddOnsConfiguration(newConfiguration, false);
+  }
+
+  /**
+   * Synchronizes all add-on factories to {@code currentConfiguration} when needed (for example,
+   * when a new {@link android.inputmethodservice.InputMethodService} binds after a prior service
+   * ran on a different display).
+   */
+  public void syncConfigurationToAllAddOns(@NonNull Configuration currentConfiguration) {
+    updateAllAddOnsConfiguration(currentConfiguration, true);
+  }
+
+  private void updateAllAddOnsConfiguration(
+      @NonNull Configuration configuration, boolean onlyIfNeeded) {
+    if (!AddOnImpl.isValidConfiguration(configuration)) {
+      Logger.w(
+          TAG,
+          "Ignoring degenerate configuration for add-ons: w=%d h=%d sw=%d dpi=%d",
+          configuration.screenWidthDp,
+          configuration.screenHeightDp,
+          configuration.smallestScreenWidthDp,
+          configuration.densityDpi);
+      return;
+    }
     // this may affect how add-ons are behaving
     // we'll need to recreate their Context (at the least)
-    AddOnsFactory.onConfigurationChanged(
-        newConfiguration,
-        mTopRowFactory,
-        mBottomRowFactory,
-        mExtensionKeyboardFactory,
-        mExternalDictionaryFactory,
-        mKeyboardFactory,
-        mKeyboardThemeFactory,
-        mQuickTextKeyFactory);
+    final AddOnsFactory<?>[] factories = {
+      mTopRowFactory,
+      mBottomRowFactory,
+      mExtensionKeyboardFactory,
+      mExternalDictionaryFactory,
+      mKeyboardFactory,
+      mKeyboardThemeFactory,
+      mQuickTextKeyFactory
+    };
+    if (onlyIfNeeded) {
+      AddOnsFactory.syncConfiguration(configuration, factories);
+    } else {
+      AddOnsFactory.onConfigurationChanged(configuration, factories);
+    }
   }
 
   @Override
@@ -395,7 +440,9 @@ public class AnyApplication extends Application {
 
   @CallSuper
   protected void setupCrashHandler(SharedPreferences sp) {
-    JustPrintExceptionHandler globalErrorHandler = new JustPrintExceptionHandler();
+    final Thread.UncaughtExceptionHandler osDefaultHandler =
+        Thread.getDefaultUncaughtExceptionHandler();
+    JustPrintExceptionHandler globalErrorHandler = new JustPrintExceptionHandler(osDefaultHandler);
     RxJavaPlugins.setErrorHandler(globalErrorHandler);
     Thread.setDefaultUncaughtExceptionHandler(globalErrorHandler);
     final Resources resources = getResources();
@@ -404,9 +451,8 @@ public class AnyApplication extends Application {
         resources.getBoolean(R.bool.settings_default_show_chewbacca))) {
       final ChewbaccaUncaughtExceptionHandler chewbaccaUncaughtExceptionHandler =
           new AnyChewbaccaUncaughtExceptionHandler(this, globalErrorHandler, mNotificationDriver);
+      RxJavaPlugins.setErrorHandler(chewbaccaUncaughtExceptionHandler::reportRxError);
       Thread.setDefaultUncaughtExceptionHandler(chewbaccaUncaughtExceptionHandler);
-      RxJavaPlugins.setErrorHandler(
-          e -> chewbaccaUncaughtExceptionHandler.uncaughtException(Thread.currentThread(), e));
 
       if (chewbaccaUncaughtExceptionHandler.performCrashDetectingFlow()) {
         Logger.w(TAG, "Previous crash detected and reported!");
@@ -434,6 +480,12 @@ public class AnyApplication extends Application {
 
   private static class JustPrintExceptionHandler
       implements Consumer<Throwable>, Thread.UncaughtExceptionHandler {
+    @Nullable private final Thread.UncaughtExceptionHandler mOsDefaultHandler;
+
+    JustPrintExceptionHandler(@Nullable Thread.UncaughtExceptionHandler osDefaultHandler) {
+      mOsDefaultHandler = osDefaultHandler;
+    }
+
     @Override
     public void accept(Throwable throwable) throws Exception {
       throwable.printStackTrace();
@@ -442,13 +494,20 @@ public class AnyApplication extends Application {
 
     @Override
     public void uncaughtException(Thread t, Throwable throwable) {
-      throwable.printStackTrace();
-      Logger.e(
-          "ASK_FATAL",
-          throwable,
-          "Fatal Java error '%s' on thread '%s'",
-          throwable.getMessage(),
-          t.toString());
+      try {
+        throwable.printStackTrace();
+        Logger.e(
+            "ASK_FATAL",
+            throwable,
+            "Fatal Java error '%s' on thread '%s'",
+            throwable.getMessage(),
+            t.toString());
+      } finally {
+        final Looper mainLooper = Looper.getMainLooper();
+        if (mOsDefaultHandler != null && mainLooper != null && mainLooper.getThread() == t) {
+          mOsDefaultHandler.uncaughtException(t, throwable);
+        }
+      }
     }
   }
 

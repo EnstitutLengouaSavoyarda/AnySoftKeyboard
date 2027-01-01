@@ -38,6 +38,8 @@ public class AdditionalLanguageSettingsFragment extends PreferenceFragmentCompat
   public void onViewCreated(@NonNull View view, @Nullable Bundle savedInstanceState) {
     super.onViewCreated(view, savedInstanceState);
     findPreference(getString(R.string.tweaks_group_key)).setOnPreferenceClickListener(this);
+    findPreference(getString(R.string.settings_key_touch_offset_calibration_details))
+        .setOnPreferenceClickListener(this);
   }
 
   @Override
@@ -48,11 +50,18 @@ public class AdditionalLanguageSettingsFragment extends PreferenceFragmentCompat
 
   @Override
   public boolean onPreferenceClick(Preference preference) {
-    if (preference.getKey().equals(getString(R.string.tweaks_group_key))) {
+    final String key = preference.getKey();
+    if (key.equals(getString(R.string.tweaks_group_key))) {
       Navigation.findNavController(requireView())
           .navigate(
               AdditionalLanguageSettingsFragmentDirections
                   .actionAdditionalLanguageSettingsFragmentToLanguageTweaksFragment());
+      return true;
+    } else if (key.equals(getString(R.string.settings_key_touch_offset_calibration_details))) {
+      Navigation.findNavController(requireView())
+          .navigate(
+              AdditionalLanguageSettingsFragmentDirections
+                  .actionAdditionalLanguageSettingsFragmentToTouchOffsetInspectorFragment());
       return true;
     }
     return false;

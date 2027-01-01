@@ -25,7 +25,6 @@ import com.anysoftkeyboard.keyboards.ExternalAnyKeyboard;
 import com.anysoftkeyboard.keyboards.Keyboard;
 import com.anysoftkeyboard.rx.TestRxSchedulers;
 import com.menny.android.anysoftkeyboard.AnyApplication;
-import com.menny.android.anysoftkeyboard.R;
 import org.junit.Assert;
 import org.junit.Before;
 import org.junit.Test;
@@ -188,7 +187,7 @@ public class AnyKeyboardViewWithMiniKeyboardTest extends AnyKeyboardViewBaseTest
 
     Assert.assertEquals(0, key.getPrimaryCode());
     Assert.assertEquals(0, key.getCodesCount());
-    Assert.assertEquals(R.xml.popup_one_row, key.popupResId);
+    Assert.assertEquals(com.anysoftkeyboard.keyboards.R.xml.popup_one_row, key.popupResId);
     Assert.assertEquals("b", key.label);
     Assert.assertEquals("abc", key.popupCharacters);
 
@@ -230,7 +229,7 @@ public class AnyKeyboardViewWithMiniKeyboardTest extends AnyKeyboardViewBaseTest
 
     Assert.assertEquals('b', key.getPrimaryCode());
     Assert.assertEquals(1, key.getCodesCount());
-    Assert.assertEquals(R.xml.popup_one_row, key.popupResId);
+    Assert.assertEquals(com.anysoftkeyboard.keyboards.R.xml.popup_one_row, key.popupResId);
     Assert.assertEquals("b", key.label);
     Assert.assertEquals("abc", key.popupCharacters);
 
@@ -269,7 +268,8 @@ public class AnyKeyboardViewWithMiniKeyboardTest extends AnyKeyboardViewBaseTest
 
     Assert.assertEquals(0, key.getPrimaryCode());
     Assert.assertEquals(0, key.getCodesCount());
-    Assert.assertEquals(R.xml.popup_16keys_wxyz, key.popupResId);
+    Assert.assertEquals(
+        com.anysoftkeyboard.language.english.pack.R.xml.popup_16keys_wxyz, key.popupResId);
     Assert.assertEquals("a", key.label);
     Assert.assertNull(key.popupCharacters);
 
@@ -351,7 +351,8 @@ public class AnyKeyboardViewWithMiniKeyboardTest extends AnyKeyboardViewBaseTest
 
     Assert.assertEquals(0, key.getPrimaryCode());
     Assert.assertEquals(0, key.getCodesCount());
-    Assert.assertEquals(R.xml.popup_16keys_wxyz, key.popupResId);
+    Assert.assertEquals(
+        com.anysoftkeyboard.language.english.pack.R.xml.popup_16keys_wxyz, key.popupResId);
     Assert.assertEquals("popup", key.label);
     Assert.assertNull(key.popupCharacters);
 
@@ -394,7 +395,8 @@ public class AnyKeyboardViewWithMiniKeyboardTest extends AnyKeyboardViewBaseTest
 
     Assert.assertEquals(0, key.getPrimaryCode());
     Assert.assertEquals(0, key.getCodesCount());
-    Assert.assertEquals(R.xml.popup_16keys_wxyz, key.popupResId);
+    Assert.assertEquals(
+        com.anysoftkeyboard.language.english.pack.R.xml.popup_16keys_wxyz, key.popupResId);
     Assert.assertEquals("popup", key.label);
     Assert.assertNull(key.popupCharacters);
 
@@ -520,7 +522,7 @@ public class AnyKeyboardViewWithMiniKeyboardTest extends AnyKeyboardViewBaseTest
     final Keyboard.Key key = findKey('w');
     key.popupCharacters = null;
     key.externalResourcePopupLayout = true;
-    key.popupResId = R.xml.popup_16keys_abc;
+    key.popupResId = com.anysoftkeyboard.language.english.pack.R.xml.popup_16keys_abc;
     mViewUnderTest.onLongPress(
         mEnglishKeyboard.getKeyboardAddOn(), key, false, mMockPointerTracker);
 
@@ -535,7 +537,7 @@ public class AnyKeyboardViewWithMiniKeyboardTest extends AnyKeyboardViewBaseTest
     final Keyboard.Key key = findKey('w');
     key.popupCharacters = null;
     key.externalResourcePopupLayout = false;
-    key.popupResId = R.xml.popup_16keys_abc;
+    key.popupResId = com.anysoftkeyboard.language.english.pack.R.xml.popup_16keys_abc;
     mViewUnderTest.onLongPress(
         mEnglishKeyboard.getKeyboardAddOn(), key, false, mMockPointerTracker);
 
@@ -698,7 +700,8 @@ public class AnyKeyboardViewWithMiniKeyboardTest extends AnyKeyboardViewBaseTest
     Assert.assertNull(mViewUnderTest.getMiniKeyboard());
     Assert.assertFalse(mViewUnderTest.mMiniKeyboardPopup.isShowing());
     final Keyboard.Key key = findKey('e');
-    Assert.assertEquals(R.xml.popup_qwerty_e, key.popupResId);
+    Assert.assertEquals(
+        com.anysoftkeyboard.language.english.pack.R.xml.popup_qwerty_e, key.popupResId);
 
     mViewUnderTest.onLongPress(mEnglishKeyboard.getKeyboardAddOn(), key, true, mMockPointerTracker);
 
@@ -724,15 +727,17 @@ public class AnyKeyboardViewWithMiniKeyboardTest extends AnyKeyboardViewBaseTest
   @Test
   public void testLongPressKeyPressStateWithLayout() {
     final Keyboard.Key key = findKey('e');
-    Assert.assertEquals(R.xml.popup_qwerty_e, key.popupResId /*sanity check*/);
+    Assert.assertEquals(
+        com.anysoftkeyboard.language.english.pack.R.xml.popup_qwerty_e,
+        key.popupResId /*sanity check*/);
 
     KeyDrawableStateProvider provider =
         new KeyDrawableStateProvider(
-            R.attr.key_type_function,
-            R.attr.key_type_action,
-            R.attr.action_done,
-            R.attr.action_search,
-            R.attr.action_go);
+            com.anysoftkeyboard.api.R.attr.key_type_function,
+            com.anysoftkeyboard.api.R.attr.key_type_action,
+            com.anysoftkeyboard.api.R.attr.action_done,
+            com.anysoftkeyboard.api.R.attr.action_search,
+            com.anysoftkeyboard.api.R.attr.action_go);
     Assert.assertArrayEquals(provider.KEY_STATE_NORMAL, key.getCurrentDrawableState(provider));
 
     Point keyPoint = ViewTestUtils.getKeyCenterPoint(key);
@@ -759,11 +764,11 @@ public class AnyKeyboardViewWithMiniKeyboardTest extends AnyKeyboardViewBaseTest
 
     KeyDrawableStateProvider provider =
         new KeyDrawableStateProvider(
-            R.attr.key_type_function,
-            R.attr.key_type_action,
-            R.attr.action_done,
-            R.attr.action_search,
-            R.attr.action_go);
+            com.anysoftkeyboard.api.R.attr.key_type_function,
+            com.anysoftkeyboard.api.R.attr.key_type_action,
+            com.anysoftkeyboard.api.R.attr.action_done,
+            com.anysoftkeyboard.api.R.attr.action_search,
+            com.anysoftkeyboard.api.R.attr.action_go);
     Assert.assertArrayEquals(provider.KEY_STATE_NORMAL, key.getCurrentDrawableState(provider));
 
     Point keyPoint = ViewTestUtils.getKeyCenterPoint(key);

@@ -1,7 +1,10 @@
 package com.anysoftkeyboard.ime;
 
 import android.os.Build;
+import android.view.View;
+import android.view.inputmethod.EditorInfo;
 import com.anysoftkeyboard.AnySoftKeyboardBaseTest;
+import com.anysoftkeyboard.TestableAnySoftKeyboard;
 import com.anysoftkeyboard.api.KeyCodes;
 import com.anysoftkeyboard.quicktextkeys.QuickKeyHistoryRecords;
 import com.anysoftkeyboard.quicktextkeys.QuickTextKeyFactory;
@@ -17,7 +20,7 @@ import org.junit.Test;
 import org.mockito.Mockito;
 import org.robolectric.annotation.Config;
 
-@Config(sdk = Build.VERSION_CODES.M /* testing with minimum Robolectric 4.16 supported API */)
+@Config(sdk = Build.VERSION_CODES.N /* testing with minimum supported API 24 */)
 public class AnySoftKeyboardKeyboardTagsSearcherTest extends AnySoftKeyboardBaseTest {
 
   @Before
@@ -68,7 +71,7 @@ public class AnySoftKeyboardKeyboardTagsSearcherTest extends AnySoftKeyboardBase
         QuickKeyHistoryRecords.DEFAULT_EMOJI);
     mAnySoftKeyboardUnderTest.simulateTextTyping("fa");
     List suggestions = verifyAndCaptureSuggestion(true);
-    Assert.assertEquals(113, suggestions.size());
+    Assert.assertEquals(119, suggestions.size());
     Assert.assertEquals(
         AnySoftKeyboardKeyboardTagsSearcher.MAGNIFYING_GLASS_CHARACTER + "fa", suggestions.get(0));
 
@@ -92,32 +95,32 @@ public class AnySoftKeyboardKeyboardTagsSearcherTest extends AnySoftKeyboardBase
         QuickKeyHistoryRecords.DEFAULT_EMOJI);
     mAnySoftKeyboardUnderTest.simulateTextTyping("fa");
     List suggestions = verifyAndCaptureSuggestion(true);
-    Assert.assertEquals(113, suggestions.size());
+    Assert.assertEquals(119, suggestions.size());
     Assert.assertEquals(
         AnySoftKeyboardKeyboardTagsSearcher.MAGNIFYING_GLASS_CHARACTER + "fa", suggestions.get(0));
-    Assert.assertEquals("⏩", suggestions.get(1));
+    Assert.assertEquals("⏪", suggestions.get(1));
 
     mAnySoftKeyboardUnderTest.simulateKeyPress('c');
     suggestions = verifyAndCaptureSuggestion(true);
-    Assert.assertEquals(110, suggestions.size());
+    Assert.assertEquals(118, suggestions.size());
     Assert.assertEquals(
         AnySoftKeyboardKeyboardTagsSearcher.MAGNIFYING_GLASS_CHARACTER + "fac", suggestions.get(0));
-    Assert.assertEquals("☠", suggestions.get(1));
+    Assert.assertEquals("☹️", suggestions.get(1));
 
     mAnySoftKeyboardUnderTest.simulateKeyPress(KeyCodes.DELETE);
 
     suggestions = verifyAndCaptureSuggestion(true);
-    Assert.assertEquals(113, suggestions.size());
+    Assert.assertEquals(119, suggestions.size());
     Assert.assertEquals(
         AnySoftKeyboardKeyboardTagsSearcher.MAGNIFYING_GLASS_CHARACTER + "fa", suggestions.get(0));
-    Assert.assertEquals("⏩", suggestions.get(1));
+    Assert.assertEquals("⏪", suggestions.get(1));
 
     mAnySoftKeyboardUnderTest.simulateKeyPress('c');
     suggestions = verifyAndCaptureSuggestion(true);
-    Assert.assertEquals(110, suggestions.size());
+    Assert.assertEquals(118, suggestions.size());
     Assert.assertEquals(
         AnySoftKeyboardKeyboardTagsSearcher.MAGNIFYING_GLASS_CHARACTER + "fac", suggestions.get(0));
-    Assert.assertEquals("☠", suggestions.get(1));
+    Assert.assertEquals("☹️", suggestions.get(1));
   }
 
   @Test
@@ -131,11 +134,11 @@ public class AnySoftKeyboardKeyboardTagsSearcherTest extends AnySoftKeyboardBase
     mAnySoftKeyboardUnderTest.simulateTextTyping("face");
     List suggestions = verifyAndCaptureSuggestion(true);
     Assert.assertNotNull(suggestions);
-    Assert.assertEquals(110, suggestions.size());
+    Assert.assertEquals(112, suggestions.size());
     Assert.assertEquals(
         AnySoftKeyboardKeyboardTagsSearcher.MAGNIFYING_GLASS_CHARACTER + "face",
         suggestions.get(0));
-    Assert.assertEquals("☠", suggestions.get(1));
+    Assert.assertEquals("☹️", suggestions.get(1));
   }
 
   @Test
@@ -154,21 +157,21 @@ public class AnySoftKeyboardKeyboardTagsSearcherTest extends AnySoftKeyboardBase
     mAnySoftKeyboardUnderTest.simulateTextTyping(":face");
     List suggestions = verifyAndCaptureSuggestion(true);
     Assert.assertNotNull(suggestions);
-    Assert.assertEquals(110, suggestions.size());
+    Assert.assertEquals(112, suggestions.size());
 
     mAnySoftKeyboardUnderTest.simulateKeyPress(' ');
 
     mAnySoftKeyboardUnderTest.simulateTextTyping(":face");
     suggestions = verifyAndCaptureSuggestion(true);
     Assert.assertNotNull(suggestions);
-    Assert.assertEquals(110, suggestions.size());
+    Assert.assertEquals(112, suggestions.size());
 
     mAnySoftKeyboardUnderTest.pickSuggestionManually(1, "\uD83D\uDE00");
 
     mAnySoftKeyboardUnderTest.simulateTextTyping(":face");
     suggestions = verifyAndCaptureSuggestion(true);
     Assert.assertNotNull(suggestions);
-    Assert.assertEquals(110, suggestions.size());
+    Assert.assertEquals(112, suggestions.size());
   }
 
   @Test
@@ -331,5 +334,142 @@ public class AnySoftKeyboardKeyboardTagsSearcherTest extends AnySoftKeyboardBase
     mAnySoftKeyboardUnderTest.simulateTextTyping(":face");
     List suggestions = verifyAndCaptureSuggestion(true);
     suggestions.remove("DEMO");
+  }
+
+  @Test
+  public void testCurrencyTagsProvided() throws Exception {
+    mAnySoftKeyboardUnderTest.simulateTextTyping(":dollar");
+    List suggestions = verifyAndCaptureSuggestion(true);
+    boolean foundDollar = false;
+    for (Object s : suggestions) {
+      if ("$".contentEquals((CharSequence) s)) {
+        foundDollar = true;
+        break;
+      }
+    }
+    Assert.assertTrue(foundDollar);
+
+    for (int i = 0; i < 7; i++) {
+      mAnySoftKeyboardUnderTest.simulateKeyPress(KeyCodes.DELETE);
+    }
+
+    mAnySoftKeyboardUnderTest.simulateTextTyping(":bitcoin");
+    suggestions = verifyAndCaptureSuggestion(true);
+    boolean foundBitcoin = false;
+    for (Object s : suggestions) {
+      if ("₿".contentEquals((CharSequence) s)) {
+        foundBitcoin = true;
+        break;
+      }
+    }
+    Assert.assertTrue(foundBitcoin);
+  }
+
+  @Test
+  public void testRepeatedUpdateTagExtractorEnabledDoesNotDisableForZita() throws Exception {
+    Object zitaSearcher = mAnySoftKeyboardUnderTest.getQuickTextTagsSearcher();
+    Assert.assertNotSame(TagsExtractorImpl.NO_OP, zitaSearcher);
+
+    // Simulates Direct Boot unlock replaying the stored 'true' preference value
+    mAnySoftKeyboardUnderTest.simulateUpdateTagExtractor(true);
+    mAnySoftKeyboardUnderTest.simulateUpdateTagExtractor(true);
+
+    Assert.assertSame(zitaSearcher, mAnySoftKeyboardUnderTest.getQuickTextTagsSearcher());
+    mAnySoftKeyboardUnderTest.simulateTextTyping(":face");
+    List suggestions = verifyAndCaptureSuggestion(true);
+    Assert.assertEquals(
+        AnySoftKeyboardKeyboardTagsSearcher.MAGNIFYING_GLASS_CHARACTER + "face",
+        suggestions.get(0));
+    Assert.assertTrue(suggestions.size() > 1);
+  }
+
+  @Test
+  public void testTagsSearchBypassesNoSuggestionsFlagForPiper() throws Exception {
+    simulateFinishInputFlow();
+    final EditorInfo piperSearchField =
+        TestableAnySoftKeyboard.createEditorInfo(
+            EditorInfo.IME_ACTION_SEARCH,
+            EditorInfo.TYPE_CLASS_TEXT | EditorInfo.TYPE_TEXT_FLAG_NO_SUGGESTIONS);
+    simulateOnStartInputFlow(false, piperSearchField);
+
+    Assert.assertFalse(mAnySoftKeyboardUnderTest.isPredictionOn());
+    Assert.assertEquals(
+        View.GONE,
+        mAnySoftKeyboardUnderTest.getInputViewContainer().getCandidateView().getVisibility());
+
+    // Normal words stay unpredicted in a NO_SUGGESTIONS field
+    mAnySoftKeyboardUnderTest.simulateTextTyping("zita ");
+    Assert.assertFalse(mAnySoftKeyboardUnderTest.isCurrentlyPredicting());
+    Assert.assertEquals(
+        View.GONE,
+        mAnySoftKeyboardUnderTest.getInputViewContainer().getCandidateView().getVisibility());
+
+    // Typing ':' triggers emoji tag search and reveals CandidateView
+    mAnySoftKeyboardUnderTest.simulateTextTyping(":fa");
+    List suggestions = verifyAndCaptureSuggestion(true);
+    Assert.assertEquals(
+        View.VISIBLE,
+        mAnySoftKeyboardUnderTest.getInputViewContainer().getCandidateView().getVisibility());
+    Assert.assertEquals(
+        AnySoftKeyboardKeyboardTagsSearcher.MAGNIFYING_GLASS_CHARACTER + "fa", suggestions.get(0));
+    Assert.assertTrue(suggestions.size() > 1);
+
+    // Backspace edits the active tag query
+    mAnySoftKeyboardUnderTest.simulateKeyPress(KeyCodes.DELETE);
+    suggestions = verifyAndCaptureSuggestion(true);
+    Assert.assertEquals(
+        AnySoftKeyboardKeyboardTagsSearcher.MAGNIFYING_GLASS_CHARACTER + "f", suggestions.get(0));
+
+    // Picking an emoji commits it and restores CandidateView to GONE
+    mAnySoftKeyboardUnderTest.pickSuggestionManually(1, "\uD83D\uDE00");
+    Assert.assertEquals(
+        "zita \uD83D\uDE00", mAnySoftKeyboardUnderTest.getCurrentInputConnectionText());
+    Assert.assertEquals(
+        View.GONE,
+        mAnySoftKeyboardUnderTest.getInputViewContainer().getCandidateView().getVisibility());
+  }
+
+  @Test
+  public void testTagsSearchBlockedInPasswordFieldForStrongStrong() throws Exception {
+    simulateFinishInputFlow();
+    final EditorInfo strongStrongVault =
+        TestableAnySoftKeyboard.createEditorInfo(
+            EditorInfo.IME_ACTION_DONE,
+            EditorInfo.TYPE_CLASS_TEXT | EditorInfo.TYPE_TEXT_VARIATION_PASSWORD);
+    simulateOnStartInputFlow(false, strongStrongVault);
+
+    Assert.assertFalse(mAnySoftKeyboardUnderTest.isPredictionOn());
+    mAnySoftKeyboardUnderTest.simulateTextTyping(":face");
+
+    Assert.assertFalse(mAnySoftKeyboardUnderTest.isTagsSearchActive());
+    Assert.assertTrue(mAnySoftKeyboardUnderTest.getCurrentComposedWord().isEmpty());
+    Assert.assertEquals(
+        View.GONE,
+        mAnySoftKeyboardUnderTest.getInputViewContainer().getCandidateView().getVisibility());
+  }
+
+  @Test
+  public void testTagsSearchPreservedWhenSwitchingFromSymbolsToAlphabetForJoseph()
+      throws Exception {
+    mAnySoftKeyboardUnderTest.simulateKeyPress(KeyCodes.MODE_SYMBOLS);
+    mAnySoftKeyboardUnderTest.simulateKeyPress(':');
+    verifySuggestions(
+        true,
+        AnySoftKeyboardKeyboardTagsSearcher.MAGNIFYING_GLASS_CHARACTER,
+        QuickKeyHistoryRecords.DEFAULT_EMOJI);
+
+    // Switching back to ABC must keep the ':' tag search strip alive
+    mAnySoftKeyboardUnderTest.simulateKeyPress(KeyCodes.MODE_ALPHABET);
+    TestRxSchedulers.drainAllTasks();
+    verifySuggestions(
+        true,
+        AnySoftKeyboardKeyboardTagsSearcher.MAGNIFYING_GLASS_CHARACTER,
+        QuickKeyHistoryRecords.DEFAULT_EMOJI);
+
+    mAnySoftKeyboardUnderTest.simulateTextTyping("fa");
+    List suggestions = verifyAndCaptureSuggestion(true);
+    Assert.assertEquals(
+        AnySoftKeyboardKeyboardTagsSearcher.MAGNIFYING_GLASS_CHARACTER + "fa", suggestions.get(0));
+    Assert.assertTrue(suggestions.size() > 1);
   }
 }

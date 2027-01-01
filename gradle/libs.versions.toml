@@ -1,14 +1,14 @@
 [versions]
 # Android SDK and Build Tools
 androidBuildTools = "36.1.0"
+ndk = "29.0.14206865"
 sdkTarget = "36"
 sdkCompile = "37"
-sdkMinimum = "23"
+sdkMinimum = "24"
 
 # Android Gradle Plugin and Build Plugins
-agp = "9.3.2"
+agp = "9.4.1"
 kotlin = "2.4.10"
-spotless = "8.8.0"
 playPublisher = "4.1.1"
 errorpronePlugin = "4.4.0"
 navigationSafeArgs = "2.9.8"
@@ -84,7 +84,6 @@ androidx-fragment = { module = "androidx.fragment:fragment", version.ref = "andr
 androidx-legacy-support-core-utils = { module = "androidx.legacy:legacy-support-core-utils", version.ref = "androidxLegacySupport" }
 androidx-legacy-support-v13 = { module = "androidx.legacy:legacy-support-v13", version.ref = "androidxLegacySupport" }
 androidx-legacy-support-v4 = { module = "androidx.legacy:legacy-support-v4", version.ref = "androidxLegacySupport" }
-androidx-navigation-dynamic-features-fragment = { module = "androidx.navigation:navigation-dynamic-features-fragment", version.ref = "androidxNavigation" }
 androidx-navigation-fragment = { module = "androidx.navigation:navigation-fragment", version.ref = "androidxNavigation" }
 androidx-navigation-ui = { module = "androidx.navigation:navigation-ui", version.ref = "androidxNavigation" }
 androidx-palette = { module = "androidx.palette:palette", version.ref = "androidxPalette" }
@@ -147,7 +146,6 @@ guava = { module = "com.google.guava:guava", version.ref = "guava" }
 android-application = { id = "com.android.application", version.ref = "agp" }
 android-library = { id = "com.android.library", version.ref = "agp" }
 kotlin-android = { id = "org.jetbrains.kotlin.android", version.ref = "kotlin" }
-spotless = { id = "com.diffplug.spotless", version.ref = "spotless" }
 play-publisher = { id = "com.github.triplet.play", version.ref = "playPublisher" }
 errorprone = { id = "net.ltgt.errorprone", version.ref = "errorpronePlugin" }
 navigation-safeargs = { id = "androidx.navigation.safeargs", version.ref = "navigationSafeArgs" }

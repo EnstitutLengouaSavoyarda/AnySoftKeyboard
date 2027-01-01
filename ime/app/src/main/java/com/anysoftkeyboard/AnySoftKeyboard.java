@@ -20,7 +20,6 @@ import android.content.Context;
 import android.content.Intent;
 import android.content.res.Configuration;
 import android.net.Uri;
-import android.os.Build;
 import android.os.IBinder;
 import android.text.TextUtils;
 import android.util.Log;
@@ -222,14 +221,12 @@ public abstract class AnySoftKeyboard extends AnySoftKeyboardColorizeNavBar {
         PackagesChangedReceiver.createIntentFilter(),
         ContextCompat.RECEIVER_EXPORTED);
 
-    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
-      mUserUnlockedReceiver = new UserUnlockedReceiver(this::onUserUnlocked);
-      ContextCompat.registerReceiver(
-          this,
-          mUserUnlockedReceiver,
-          UserUnlockedReceiver.createIntentFilter(),
-          ContextCompat.RECEIVER_EXPORTED);
-    }
+    mUserUnlockedReceiver = new UserUnlockedReceiver(this::onUserUnlocked);
+    ContextCompat.registerReceiver(
+        this,
+        mUserUnlockedReceiver,
+        UserUnlockedReceiver.createIntentFilter(),
+        ContextCompat.RECEIVER_EXPORTED);
 
     addDisposable(
         prefs()
@@ -273,6 +270,8 @@ public abstract class AnySoftKeyboard extends AnySoftKeyboardColorizeNavBar {
   public void onCriticalPackageChanged(Intent eventIntent) {
     if (((AnyApplication) getApplication()).onPackageChanged(eventIntent)) {
       onAddOnsCriticalChange();
+      onAvailableKeyboardsChanged(
+          AnyApplication.getKeyboardFactory(getApplicationContext()).getEnabledAddOns());
     }
   }
 
@@ -503,8 +502,9 @@ public abstract class AnySoftKeyboard extends AnySoftKeyboardColorizeNavBar {
         }
         break;
       case KeyCodes.CANCEL:
-        if (!handleCloseRequest()) {
-          hideWindow();
+        final boolean closedSomething = handleCloseRequest();
+        if (!closedSomething) {
+          hideKeyboardFromUserGesture();
         }
         break;
       case KeyCodes.SETTINGS:
@@ -527,6 +527,9 @@ public abstract class AnySoftKeyboard extends AnySoftKeyboardColorizeNavBar {
         break;
       case KeyCodes.MODE_SYMBOLS:
         nextKeyboard(getCurrentInputEditorInfo(), NextKeyboardType.Symbols);
+        break;
+      case KeyCodes.HOMOPHONE_SEARCH:
+        toggleHomophoneSearch();
         break;
       case KeyCodes.MODE_ALPHABET:
         if (getKeyboardSwitcher().shouldPopupForLanguageSwitch()) {
@@ -632,6 +635,7 @@ public abstract class AnySoftKeyboard extends AnySoftKeyboardColorizeNavBar {
         if (ic != null && IMEUtil.IME_ACTION_CUSTOM_LABEL == imeOptionsActionId) {
           // Either we have an actionLabel and we should performEditorAction with
           // actionId regardless of its value.
+          invalidateTouchOffsetWord();
           ic.performEditorAction(editorInfo.actionId);
         } else if (ic != null && EditorInfo.IME_ACTION_NONE != imeOptionsActionId) {
           // We didn't have an actionLabel, but we had another action to execute.
@@ -641,22 +645,30 @@ public abstract class AnySoftKeyboard extends AnySoftKeyboardColorizeNavBar {
           // code for it - presumably it only handles one. It does not have to be treated
           // in any specific way: anything that is not IME_ACTION_NONE should be sent to
           // performEditorAction.
+          invalidateTouchOffsetWord();
           ic.performEditorAction(imeOptionsActionId);
         } else {
           handleSeparator(primaryCode);
         }
         break;
       case KeyCodes.TAB:
+        invalidateTouchOffsetWord();
         sendTab();
         break;
       case KeyCodes.ESCAPE:
+        invalidateTouchOffsetWord();
         sendEscape();
         break;
       default:
         if (mGlobalSelectionStartPositionDangerous != mGlobalCursorPositionDangerous
             && mSpecialWrapCharacters.get(primaryCode) != null) {
+          invalidateTouchOffsetWord();
           int[] wrapCharacters = mSpecialWrapCharacters.get(primaryCode);
           wrapSelectionWithCharacters(wrapCharacters[0], wrapCharacters[1]);
+        } else if (isRadicalInputMode() && isCurrentRadicalKeyCode(primaryCode)) {
+          // In radical mode, certain punctuation chars are part of radical sequences
+          // (e.g., Boshiamy uses "na," -> な, "na." -> ナ, ".1" -> ㄅ)
+          handleCharacter(primaryCode, key, multiTapIndex, nearByKeyCodes);
         } else if (isWordSeparator(primaryCode)) {
           handleSeparator(primaryCode);
         } else if (mControlKeyState.isActive()) {
@@ -666,10 +678,12 @@ public abstract class AnySoftKeyboard extends AnySoftKeyboardColorizeNavBar {
             // https://android.googlesource.com/platform/frameworks/base/+/refs/tags/android-10.0.0_r1/core/java/android/widget/TextView.java#11136
             // simulate physical keyboard behavior i.e. press and release a key while
             // keeping Ctrl pressed
+            invalidateTouchOffsetWord();
             sendKeyEvent(ic, KeyEvent.ACTION_DOWN, keyCode, KeyEvent.META_CTRL_MASK);
             sendKeyEvent(ic, KeyEvent.ACTION_UP, keyCode, KeyEvent.META_CTRL_MASK);
           } else if (primaryCode >= 32 && primaryCode < 127) {
             // http://en.wikipedia.org/wiki/Control_character#How_control_characters_map_to_keyboards
+            invalidateTouchOffsetWord();
             int controlCode = primaryCode & 31;
             Logger.d(TAG, "CONTROL state: Char was %d and now it is %d", primaryCode, controlCode);
             if (controlCode == 9) {
@@ -699,6 +713,15 @@ public abstract class AnySoftKeyboard extends AnySoftKeyboardColorizeNavBar {
       onFunctionKey(primaryCode, key, fromUI);
     }
     if (ic != null) ic.endBatchEdit();
+  }
+
+  /**
+   * Checks if the given key code is a valid radical sequence character for the current keyboard.
+   * Delegates to the keyboard's own definition of valid radical characters.
+   */
+  private boolean isCurrentRadicalKeyCode(int primaryCode) {
+    final var keyboard = getCurrentAlphabetKeyboard();
+    return keyboard != null && keyboard.isRadicalKeyCode(primaryCode);
   }
 
   private boolean isTerminalEmulation() {
@@ -831,6 +854,7 @@ public abstract class AnySoftKeyboard extends AnySoftKeyboardColorizeNavBar {
 
   @Override
   protected void handleBackWord(InputConnection ic) {
+    invalidateTouchOffsetWord();
     if (ic == null) {
       return;
     }
@@ -921,10 +945,11 @@ public abstract class AnySoftKeyboard extends AnySoftKeyboardColorizeNavBar {
   }
 
   private void handleDeleteLastCharacter(boolean forMultiTap) {
+    invalidateTouchOffsetWord();
     InputConnection ic = getCurrentInputConnection();
     final WordComposer currentComposedWord = getCurrentComposedWord();
     final boolean wordManipulation =
-        isPredictionOn()
+        (isPredictionOn() || isRadicalInputMode() || isTagsSearchActive())
             && currentComposedWord.cursorPosition() > 0
             && !currentComposedWord.isEmpty();
     if (isSelectionUpdateDelayed() || ic == null) {
@@ -989,9 +1014,10 @@ public abstract class AnySoftKeyboard extends AnySoftKeyboardColorizeNavBar {
   }
 
   private void handleForwardDelete(InputConnection ic) {
+    invalidateTouchOffsetWord();
     final WordComposer currentComposedWord = getCurrentComposedWord();
     final boolean wordManipulation =
-        isPredictionOn()
+        (isPredictionOn() || isRadicalInputMode() || isTagsSearchActive())
             && currentComposedWord.cursorPosition() < currentComposedWord.charCount()
             && !currentComposedWord.isEmpty();
 
@@ -1136,8 +1162,10 @@ public abstract class AnySoftKeyboard extends AnySoftKeyboardColorizeNavBar {
   @Override
   public void onWindowHidden() {
     super.onWindowHidden();
+    Logger.d(
+        TAG, "onWindowHidden: aborting active correction (mPredictionOn=%s)", isPredictionOn());
 
-    abortCorrectionAndResetPredictionState(true);
+    abortCorrectionAndResetPredictionState(false);
   }
 
   private void nextAlterKeyboard(EditorInfo currentEditorInfo) {
@@ -1160,7 +1188,11 @@ public abstract class AnySoftKeyboard extends AnySoftKeyboardColorizeNavBar {
     setDictionariesForCurrentKeyboard();
     // Notifying if needed
     setKeyboardStatusIcon();
-    clearSuggestions();
+    if (isTagsSearchActive()) {
+      postUpdateSuggestions();
+    } else {
+      clearSuggestions();
+    }
     updateShiftStateNow();
   }
 
@@ -1274,7 +1306,7 @@ public abstract class AnySoftKeyboard extends AnySoftKeyboardColorizeNavBar {
 
           @Override
           public void onSetupDialogRequired(
-              Context context, AlertDialog.Builder builder, int optionId, @Nullable Object data) {
+              AlertDialog.Builder builder, int optionId, @Nullable Object data) {
             builder.setItems(
                 null, null); // clearing previously set items, since we want checked item
             builder.setMultiChoiceItems(items, checked, (dialogInterface, i, b) -> checked[i] = b);

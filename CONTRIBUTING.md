@@ -3,7 +3,7 @@
 To develop this project, you'll need:
 
 - Java - get [OpenJDK](https://jdk.java.net/) or [Eclipse Temurin](https://adoptium.net/temurin/releases/). If you are using [jEnv](https://www.jenv.be/) then we have a `.java-version` file already set up.
-  - Do not hard-code the version here: the source-of-truth is `.java-version` and the CI setup (see `actions/setup-java` `java-version` in `.github/workflows/checks.yml`), plus `compileOptions` in `gradle/android_general.gradle` and `jvmTarget` in `buildSrc/build.gradle`.
+  - Do not hard-code the version here: the source-of-truth is `.java-version` and the CI setup (see `actions/setup-java` in `.github/actions/setup-android-gradle/action.yml`), plus `compileOptions` in `gradle/android_general.gradle` and `jvmTarget` in `buildSrc/build.gradle`.
 - git
 - A recent [Android Studio](https://developer.android.com/studio/install) version that supports the Android Gradle Plugin version declared in `gradle/libs.versions.toml` (`agp`).
 - You will need to point your Android-Studio to use the installed Java. You can configure the path inside Android Studio menu: File > Project Structure > JDK Location.
@@ -14,7 +14,7 @@ To develop this project, you'll need:
 
 Each PR is verified by multiple tasks:
 
-- Static-Analysis is done with checkstyle, lint and Error-Prone. Run `./scripts/ci/ci_check.sh` to execute all checks.
+- Static-Analysis is done with Checkstyle (via Bazel: `bazel test //...`), Android Lint (`./scripts/ci/ci_check_lint.sh`), and Error-Prone (during Gradle compilation). Run `./scripts/ci/ci_check.sh` to verify Gradle task configuration.
 - Unit-Tests are verified using `./gradlew testDebugUnitTest`.
 
 ## Components

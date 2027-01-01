@@ -3,17 +3,23 @@ package com.anysoftkeyboard.addons;
 import static androidx.test.core.app.ApplicationProvider.getApplicationContext;
 
 import android.content.Context;
+import android.content.Intent;
 import android.content.SharedPreferences;
+import android.content.pm.ResolveInfo;
+import android.content.pm.ServiceInfo;
 import android.content.res.Configuration;
 import android.util.AttributeSet;
 import androidx.annotation.StringRes;
 import com.anysoftkeyboard.AnySoftKeyboardRobolectricTestRunner;
 import com.anysoftkeyboard.test.SharedPrefsHelper;
+import java.util.Collections;
 import java.util.HashSet;
 import java.util.List;
 import org.junit.Assert;
 import org.junit.Test;
 import org.junit.runner.RunWith;
+import org.robolectric.Shadows;
+import org.robolectric.shadows.ShadowPackageManager;
 
 @RunWith(AnySoftKeyboardRobolectricTestRunner.class)
 public class AddOnsFactoryTest {
@@ -263,6 +269,120 @@ public class AddOnsFactoryTest {
     var updatedContext = factory.getEnabledAddOn().getPackageContext();
     Assert.assertEquals(2, updatedContext.getResources().getConfiguration().orientation);
     Assert.assertNotSame(originalContext, updatedContext);
+  }
+
+  @Test
+  public void testSetNewConfigurationUpdatesHiddenAddOnsToo() {
+    TestableSingleAddOnsFactory factory = new TestableSingleAddOnsFactory();
+    final String hiddenId = "2774f99e-fb4a-49fa-b8d0-4083f762253c";
+    final AddOn visibleAddOn = factory.getEnabledAddOn();
+    final AddOn hiddenAddOn = factory.getAddOnById(hiddenId);
+    Assert.assertNotNull(hiddenAddOn);
+
+    final Configuration newConfig =
+        new Configuration(getApplicationContext().getResources().getConfiguration());
+    newConfig.orientation = Configuration.ORIENTATION_LANDSCAPE;
+    newConfig.densityDpi = 480;
+    newConfig.screenWidthDp = 411;
+    newConfig.screenHeightDp = 914;
+    newConfig.smallestScreenWidthDp = 411;
+
+    AddOnsFactory.onConfigurationChanged(newConfig, factory);
+
+    Assert.assertEquals(
+        480, visibleAddOn.getPackageContext().getResources().getConfiguration().densityDpi);
+    Assert.assertEquals(
+        480, hiddenAddOn.getPackageContext().getResources().getConfiguration().densityDpi);
+    Assert.assertEquals(
+        Configuration.ORIENTATION_LANDSCAPE,
+        hiddenAddOn.getPackageContext().getResources().getConfiguration().orientation);
+  }
+
+  @Test
+  public void testOnConfigurationChangedIgnoresDegenerateConfiguration() {
+    TestableSingleAddOnsFactory factory = new TestableSingleAddOnsFactory();
+    final String hiddenId = "2774f99e-fb4a-49fa-b8d0-4083f762253c";
+    final AddOn visibleAddOn = factory.getEnabledAddOn();
+    final AddOn hiddenAddOn = factory.getAddOnById(hiddenId);
+    Assert.assertNotNull(hiddenAddOn);
+
+    final Configuration healthyConfig =
+        new Configuration(getApplicationContext().getResources().getConfiguration());
+    healthyConfig.densityDpi = 480;
+    healthyConfig.screenWidthDp = 411;
+    healthyConfig.screenHeightDp = 914;
+    healthyConfig.smallestScreenWidthDp = 411;
+    AddOnsFactory.onConfigurationChanged(healthyConfig, factory);
+
+    final Configuration teardownConfig = new Configuration(healthyConfig);
+    teardownConfig.densityDpi = 160;
+    teardownConfig.screenWidthDp = 1;
+    teardownConfig.screenHeightDp = 1;
+    teardownConfig.smallestScreenWidthDp = 1;
+    AddOnsFactory.onConfigurationChanged(teardownConfig, factory);
+
+    Assert.assertEquals(
+        480, visibleAddOn.getPackageContext().getResources().getConfiguration().densityDpi);
+    Assert.assertEquals(
+        480, hiddenAddOn.getPackageContext().getResources().getConfiguration().densityDpi);
+  }
+
+  @Test
+  public void testSyncConfigurationNoOpsWhenUnchangedAndResetsAfterOverride() {
+    TestableSingleAddOnsFactory factory = new TestableSingleAddOnsFactory();
+    final AddOn visibleAddOn = factory.getEnabledAddOn();
+    final Context basePackageContext = visibleAddOn.getPackageContext();
+    final Configuration baseConfig =
+        new Configuration(getApplicationContext().getResources().getConfiguration());
+
+    // Initial sync with matching baseConfig must keep the original base context
+    AddOnsFactory.syncConfiguration(baseConfig, factory);
+    Assert.assertSame(basePackageContext, visibleAddOn.getPackageContext());
+
+    // Apply an override configuration (e.g. secondary display)
+    final Configuration secondaryConfig = new Configuration(baseConfig);
+    secondaryConfig.densityDpi = 480;
+    secondaryConfig.screenWidthDp = 411;
+    secondaryConfig.screenHeightDp = 914;
+    secondaryConfig.smallestScreenWidthDp = 411;
+    AddOnsFactory.syncConfiguration(secondaryConfig, factory);
+    Assert.assertNotSame(basePackageContext, visibleAddOn.getPackageContext());
+    Assert.assertEquals(
+        480, visibleAddOn.getPackageContext().getResources().getConfiguration().densityDpi);
+
+    // Repeating same override is a no-op
+    final Context overriddenContext = visibleAddOn.getPackageContext();
+    AddOnsFactory.syncConfiguration(new Configuration(secondaryConfig), factory);
+    Assert.assertSame(overriddenContext, visibleAddOn.getPackageContext());
+
+    // Syncing back to baseConfig restores basePackageContext
+    AddOnsFactory.syncConfiguration(baseConfig, factory);
+    Assert.assertSame(basePackageContext, visibleAddOn.getPackageContext());
+  }
+
+  @Test
+  public void testFindsOtherInputMethodPackages() {
+    final Context context = getApplicationContext();
+    Assert.assertTrue(AddOnsFactory.getOtherInputMethodPackages(context).isEmpty());
+
+    final Intent inputMethodIntent = new Intent("android.view.InputMethod");
+    final ShadowPackageManager shadowPackageManager = Shadows.shadowOf(context.getPackageManager());
+    shadowPackageManager.addResolveInfoForIntent(
+        inputMethodIntent, inputMethodService("com.example.other.keyboard"));
+    shadowPackageManager.addResolveInfoForIntent(
+        inputMethodIntent, inputMethodService(context.getPackageName()));
+
+    Assert.assertEquals(
+        Collections.singleton("com.example.other.keyboard"),
+        AddOnsFactory.getOtherInputMethodPackages(context));
+  }
+
+  private static ResolveInfo inputMethodService(String packageName) {
+    final ResolveInfo resolveInfo = new ResolveInfo();
+    resolveInfo.serviceInfo = new ServiceInfo();
+    resolveInfo.serviceInfo.packageName = packageName;
+    resolveInfo.serviceInfo.name = packageName + ".SoftKeyboard";
+    return resolveInfo;
   }
 
   public static void clearFactoryCache(AddOnsFactory<?> factory) {

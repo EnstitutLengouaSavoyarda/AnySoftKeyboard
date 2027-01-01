@@ -20,6 +20,7 @@ import static com.menny.android.anysoftkeyboard.AnyApplication.getKeyboardThemeF
 
 import android.content.Context;
 import android.content.res.ColorStateList;
+import android.content.res.Configuration;
 import android.content.res.Resources;
 import android.content.res.TypedArray;
 import android.graphics.Canvas;
@@ -52,6 +53,7 @@ import androidx.annotation.Nullable;
 import androidx.annotation.VisibleForTesting;
 import androidx.collection.ArrayMap;
 import com.anysoftkeyboard.addons.AddOn;
+import com.anysoftkeyboard.addons.AddOnImpl;
 import com.anysoftkeyboard.addons.DefaultAddOn;
 import com.anysoftkeyboard.api.KeyCodes;
 import com.anysoftkeyboard.base.utils.CompatUtils;
@@ -90,12 +92,19 @@ import java.util.Map;
 
 public class AnyKeyboardViewBase extends View implements InputViewBinder, PointerTracker.UIProxy {
   // Miscellaneous constants
-  public static final int NOT_A_KEY = -1;
+  public static final int NOT_A_KEY = KeyDetector.NOT_A_KEY;
   static final String TAG = "ASKKbdViewBase";
   private static final int[] ACTION_KEY_TYPES =
-      new int[] {R.attr.action_done, R.attr.action_search, R.attr.action_go};
+      new int[] {
+        com.anysoftkeyboard.api.R.attr.action_done,
+        com.anysoftkeyboard.api.R.attr.action_search,
+        com.anysoftkeyboard.api.R.attr.action_go
+      };
   private static final int[] KEY_TYPES =
-      new int[] {R.attr.key_type_function, R.attr.key_type_action};
+      new int[] {
+        com.anysoftkeyboard.api.R.attr.key_type_function,
+        com.anysoftkeyboard.api.R.attr.key_type_action
+      };
   private static final long TWO_FINGERS_LINGER_TIME = 30;
   protected final DefaultAddOn mDefaultAddOn;
 
@@ -134,6 +143,8 @@ public class AnyKeyboardViewBase extends View implements InputViewBinder, Pointe
   protected OnKeyboardActionListener mKeyboardActionListener;
 
   @Nullable private KeyboardTheme mLastSetTheme = null;
+  @Nullable private Configuration mLastSetThemeConfig = null;
+  private float mLastSetThemeDensity = 0f;
 
   /** Notes if the keyboard just changed, so that we could possibly reallocate the mBuffer. */
   protected boolean mKeyboardChanged;
@@ -186,7 +197,7 @@ public class AnyKeyboardViewBase extends View implements InputViewBinder, Pointe
   private boolean mShowKeyboardNameOnKeyboard;
   private boolean mShowHintsOnKeyboard;
   private int mCustomHintGravity;
-  private final float mDisplayDensity;
+  private float mDisplayDensity;
   protected final Subject<AnimationsLevel> mAnimationLevelSubject =
       BehaviorSubject.createDefault(AnimationsLevel.Some);
   private float mKeysHeightFactor = 1f;
@@ -195,7 +206,10 @@ public class AnyKeyboardViewBase extends View implements InputViewBinder, Pointe
   private final ThemeOverlayCombiner mThemeOverlayCombiner = new ThemeOverlayCombiner();
 
   public AnyKeyboardViewBase(Context context, AttributeSet attrs) {
-    this(context, attrs, R.style.PlainLightAnySoftKeyboard);
+    this(
+        context,
+        attrs,
+        com.anysoftkeyboard.addons.keyboardthemes.R.style.PlainLightAnySoftKeyboard);
   }
 
   public AnyKeyboardViewBase(Context context, AttributeSet attrs, int defStyle) {
@@ -203,6 +217,7 @@ public class AnyKeyboardViewBase extends View implements InputViewBinder, Pointe
     setWillNotDraw(true /*starting with not-drawing. Once keyboard and theme are set we'll draw*/);
 
     mDisplayDensity = getResources().getDisplayMetrics().density;
+    mSharedPointerTrackersData.spaceBarSlideStepPx = Math.max(1, Math.round(10 * mDisplayDensity));
     mDefaultAddOn = new DefaultAddOn(context, context);
 
     mKeyPressTimingHandler = new KeyPressTimingHandler(this);
@@ -384,6 +399,25 @@ public class AnyKeyboardViewBase extends View implements InputViewBinder, Pointe
             .subscribe(
                 value -> mSharedPointerTrackersData.applyTouchTrajectoryCorrection = value,
                 GenericOnError.onError("failed to get settings_key_touch_trajectory_correction")));
+    mDisposables.add(
+        rxSharedPrefs
+            .getBoolean(
+                R.string.settings_key_space_bar_slide_moves_cursor,
+                R.bool.settings_default_space_bar_slide_moves_cursor)
+            .asObservable()
+            .subscribe(
+                value -> mSharedPointerTrackersData.spaceBarSlideMovesCursor = value,
+                GenericOnError.onError("failed to get settings_key_space_bar_slide_moves_cursor")));
+  }
+
+  /**
+   * True when a horizontal swipe that started on the space bar belongs to cursor sliding, not to
+   * the space bar swipe actions. Two-finger swipes never slide the cursor.
+   */
+  boolean isHorizontalSpaceBarSwipeTakenBySlide() {
+    return mSharedPointerTrackersData.spaceBarSlideMovesCursor
+        && isFirstDownEventInsideSpaceBar()
+        && !isAtTwoFingersState();
   }
 
   protected static boolean isSpaceKey(final AnyKey key) {
@@ -445,15 +479,69 @@ public class AnyKeyboardViewBase extends View implements InputViewBinder, Pointe
     return mLastSetTheme;
   }
 
+  @Nullable
+  protected Context resolveThemeContext(@NonNull KeyboardTheme theme) {
+    return resolveThemeContext(getContext(), theme);
+  }
+
+  @Nullable
+  static Context resolveThemeContext(@NonNull Context viewContext, @NonNull KeyboardTheme theme) {
+    if (TextUtils.equals(theme.getPackageName(), viewContext.getPackageName())) {
+      return viewContext;
+    }
+    final Context packageContext = theme.getPackageContext();
+    if (packageContext == null) {
+      return null;
+    }
+    final Configuration viewConfig = viewContext.getResources().getConfiguration();
+    final Configuration packageConfig = packageContext.getResources().getConfiguration();
+    if (AddOnImpl.isValidConfiguration(viewConfig) && packageConfig.diff(viewConfig) != 0) {
+      return packageContext.createConfigurationContext(viewConfig);
+    }
+    return packageContext;
+  }
+
+  private boolean isThemeConfigurationCurrent() {
+    if (mLastSetThemeConfig == null) {
+      return false;
+    }
+    final Resources res = getResources();
+    return Float.compare(mLastSetThemeDensity, res.getDisplayMetrics().density) == 0
+        && mLastSetThemeConfig.diff(res.getConfiguration()) == 0;
+  }
+
+  @Override
+  protected void onConfigurationChanged(Configuration newConfig) {
+    super.onConfigurationChanged(newConfig);
+    if (!AddOnImpl.isValidConfiguration(newConfig)
+        || !AddOnImpl.isValidDisplayMetrics(getResources().getDisplayMetrics())) {
+      return;
+    }
+    mDisplayDensity = getResources().getDisplayMetrics().density;
+    mSharedPointerTrackersData.spaceBarSlideStepPx = Math.max(1, Math.round(10 * mDisplayDensity));
+    if (mLastSetTheme != null && !isThemeConfigurationCurrent()) {
+      setKeyboardTheme(mLastSetTheme);
+    }
+  }
+
   @SuppressWarnings("ReferenceEquality")
   @Override
   public void setKeyboardTheme(@NonNull KeyboardTheme theme) {
-    if (theme == mLastSetTheme) return;
+    final Resources res = getResources();
+    final Configuration currentConfig = res.getConfiguration();
+    final float currentDensity = res.getDisplayMetrics().density;
+    if (theme == mLastSetTheme && isThemeConfigurationCurrent()) {
+      return;
+    }
 
     clearKeyIconsCache(true);
     mKeysIconBuilders.clear();
     mTextWidthCache.clear();
     mLastSetTheme = theme;
+    mLastSetThemeConfig = new Configuration(currentConfig);
+    mLastSetThemeDensity = currentDensity;
+    mDisplayDensity = currentDensity;
+    mSharedPointerTrackersData.spaceBarSlideStepPx = Math.max(1, Math.round(10 * mDisplayDensity));
     if (mKeyboard != null) setWillNotDraw(false);
 
     // the new theme might be of a different size
@@ -467,109 +555,113 @@ public class AnyKeyboardViewBase extends View implements InputViewBinder, Pointe
     final int[] remoteKeyboardThemeStyleable =
         theme
             .getResourceMapping()
-            .getRemoteStyleableArrayFromLocal(R.styleable.AnyKeyboardViewTheme);
+            .getRemoteStyleableArrayFromLocal(
+                com.anysoftkeyboard.api.R.styleable.AnyKeyboardViewTheme);
     final int[] remoteKeyboardIconsThemeStyleable =
         theme
             .getResourceMapping()
-            .getRemoteStyleableArrayFromLocal(R.styleable.AnyKeyboardViewIconsTheme);
+            .getRemoteStyleableArrayFromLocal(
+                com.anysoftkeyboard.api.R.styleable.AnyKeyboardViewIconsTheme);
 
     final int[] padding = new int[] {0, 0, 0, 0};
 
-    int keyTypeFunctionAttrId = R.attr.key_type_function;
-    int keyActionAttrId = R.attr.key_type_action;
-    int keyActionTypeDoneAttrId = R.attr.action_done;
-    int keyActionTypeSearchAttrId = R.attr.action_search;
-    int keyActionTypeGoAttrId = R.attr.action_go;
+    int keyTypeFunctionAttrId = com.anysoftkeyboard.api.R.attr.key_type_function;
+    int keyActionAttrId = com.anysoftkeyboard.api.R.attr.key_type_action;
+    int keyActionTypeDoneAttrId = com.anysoftkeyboard.api.R.attr.action_done;
+    int keyActionTypeSearchAttrId = com.anysoftkeyboard.api.R.attr.action_search;
+    int keyActionTypeGoAttrId = com.anysoftkeyboard.api.R.attr.action_go;
 
     HashSet<Integer> doneLocalAttributeIds = new HashSet<>();
-    TypedArray a =
-        theme
-            .getPackageContext()
-            .obtainStyledAttributes(keyboardThemeStyleResId, remoteKeyboardThemeStyleable);
-    final int n = a.getIndexCount();
-    for (int i = 0; i < n; i++) {
-      final int remoteIndex = a.getIndex(i);
-      final int localAttrId =
-          theme.getResourceMapping().getLocalAttrId(remoteKeyboardThemeStyleable[remoteIndex]);
-
-      if (setValueFromThemeInternal(a, padding, localAttrId, remoteIndex)) {
-        doneLocalAttributeIds.add(localAttrId);
-        if (localAttrId == R.attr.keyBackground) {
-          // keyTypeFunctionAttrId and keyActionAttrId are remote
-          final int[] keyStateAttributes =
-              theme.getResourceMapping().getRemoteStyleableArrayFromLocal(KEY_TYPES);
-          keyTypeFunctionAttrId = keyStateAttributes[0];
-          keyActionAttrId = keyStateAttributes[1];
-        }
-      }
-    }
-    a.recycle();
-    // taking icons
-    int iconSetStyleRes = getKeyboardIconsStyleResId(theme);
-    if (iconSetStyleRes != 0) {
+    final Context themeContext = resolveThemeContext(theme);
+    TypedArray a;
+    if (themeContext != null) {
       a =
-          theme
-              .getPackageContext()
-              .obtainStyledAttributes(iconSetStyleRes, remoteKeyboardIconsThemeStyleable);
-      final int iconsCount = a.getIndexCount();
-      for (int i = 0; i < iconsCount; i++) {
+          themeContext.obtainStyledAttributes(
+              keyboardThemeStyleResId, remoteKeyboardThemeStyleable);
+      final int n = a.getIndexCount();
+      for (int i = 0; i < n; i++) {
         final int remoteIndex = a.getIndex(i);
         final int localAttrId =
-            theme
-                .getResourceMapping()
-                .getLocalAttrId(remoteKeyboardIconsThemeStyleable[remoteIndex]);
+            theme.getResourceMapping().getLocalAttrId(remoteKeyboardThemeStyleable[remoteIndex]);
 
-        if (setKeyIconValueFromTheme(theme, a, localAttrId, remoteIndex)) {
+        if (setValueFromThemeInternal(a, padding, localAttrId, remoteIndex)) {
           doneLocalAttributeIds.add(localAttrId);
-          if (localAttrId == R.attr.iconKeyAction) {
-            // keyActionTypeDoneAttrId and keyActionTypeSearchAttrId and
-            // keyActionTypeGoAttrId are remote
+          if (localAttrId == com.anysoftkeyboard.api.R.attr.keyBackground) {
+            // keyTypeFunctionAttrId and keyActionAttrId are remote
             final int[] keyStateAttributes =
-                theme.getResourceMapping().getRemoteStyleableArrayFromLocal(ACTION_KEY_TYPES);
-            keyActionTypeDoneAttrId = keyStateAttributes[0];
-            keyActionTypeSearchAttrId = keyStateAttributes[1];
-            keyActionTypeGoAttrId = keyStateAttributes[2];
+                theme.getResourceMapping().getRemoteStyleableArrayFromLocal(KEY_TYPES);
+            keyTypeFunctionAttrId = keyStateAttributes[0];
+            keyActionAttrId = keyStateAttributes[1];
           }
         }
       }
       a.recycle();
+      // taking icons
+      int iconSetStyleRes = getKeyboardIconsStyleResId(theme);
+      if (iconSetStyleRes != 0) {
+        a = themeContext.obtainStyledAttributes(iconSetStyleRes, remoteKeyboardIconsThemeStyleable);
+        final int iconsCount = a.getIndexCount();
+        for (int i = 0; i < iconsCount; i++) {
+          final int remoteIndex = a.getIndex(i);
+          final int localAttrId =
+              theme
+                  .getResourceMapping()
+                  .getLocalAttrId(remoteKeyboardIconsThemeStyleable[remoteIndex]);
+
+          if (setKeyIconValueFromTheme(themeContext, a, localAttrId, remoteIndex)) {
+            doneLocalAttributeIds.add(localAttrId);
+            if (localAttrId == com.anysoftkeyboard.api.R.attr.iconKeyAction) {
+              // keyActionTypeDoneAttrId and keyActionTypeSearchAttrId and
+              // keyActionTypeGoAttrId are remote
+              final int[] keyStateAttributes =
+                  theme.getResourceMapping().getRemoteStyleableArrayFromLocal(ACTION_KEY_TYPES);
+              keyActionTypeDoneAttrId = keyStateAttributes[0];
+              keyActionTypeSearchAttrId = keyStateAttributes[1];
+              keyActionTypeGoAttrId = keyStateAttributes[2];
+            }
+          }
+        }
+        a.recycle();
+      }
     }
     // filling what's missing
     KeyboardTheme fallbackTheme = getKeyboardThemeFactory(getContext()).getFallbackTheme();
+    final Context fallbackThemeContext = resolveThemeContext(fallbackTheme);
     final int keyboardFallbackThemeStyleResId = getKeyboardStyleResId(fallbackTheme);
-    a =
-        fallbackTheme
-            .getPackageContext()
-            .obtainStyledAttributes(
-                keyboardFallbackThemeStyleResId, R.styleable.AnyKeyboardViewTheme);
+    if (fallbackThemeContext != null) {
+      a =
+          fallbackThemeContext.obtainStyledAttributes(
+              keyboardFallbackThemeStyleResId,
+              com.anysoftkeyboard.api.R.styleable.AnyKeyboardViewTheme);
 
-    final int fallbackCount = a.getIndexCount();
-    for (int i = 0; i < fallbackCount; i++) {
-      final int index = a.getIndex(i);
-      final int attrId = R.styleable.AnyKeyboardViewTheme[index];
-      if (doneLocalAttributeIds.contains(attrId)) {
-        continue;
+      final int fallbackCount = a.getIndexCount();
+      for (int i = 0; i < fallbackCount; i++) {
+        final int index = a.getIndex(i);
+        final int attrId = com.anysoftkeyboard.api.R.styleable.AnyKeyboardViewTheme[index];
+        if (doneLocalAttributeIds.contains(attrId)) {
+          continue;
+        }
+        setValueFromThemeInternal(a, padding, attrId, index);
       }
-      setValueFromThemeInternal(a, padding, attrId, index);
-    }
-    a.recycle();
-    // taking missing icons
-    int fallbackIconSetStyleId = fallbackTheme.getIconsThemeResId();
-    a =
-        fallbackTheme
-            .getPackageContext()
-            .obtainStyledAttributes(fallbackIconSetStyleId, R.styleable.AnyKeyboardViewIconsTheme);
+      a.recycle();
+      // taking missing icons
+      int fallbackIconSetStyleId = fallbackTheme.getIconsThemeResId();
+      a =
+          fallbackThemeContext.obtainStyledAttributes(
+              fallbackIconSetStyleId,
+              com.anysoftkeyboard.api.R.styleable.AnyKeyboardViewIconsTheme);
 
-    final int fallbackIconsCount = a.getIndexCount();
-    for (int i = 0; i < fallbackIconsCount; i++) {
-      final int index = a.getIndex(i);
-      final int attrId = R.styleable.AnyKeyboardViewIconsTheme[index];
-      if (doneLocalAttributeIds.contains(attrId)) {
-        continue;
+      final int fallbackIconsCount = a.getIndexCount();
+      for (int i = 0; i < fallbackIconsCount; i++) {
+        final int index = a.getIndex(i);
+        final int attrId = com.anysoftkeyboard.api.R.styleable.AnyKeyboardViewIconsTheme[index];
+        if (doneLocalAttributeIds.contains(attrId)) {
+          continue;
+        }
+        setKeyIconValueFromTheme(fallbackThemeContext, a, attrId, index);
       }
-      setKeyIconValueFromTheme(fallbackTheme, a, attrId, index);
+      a.recycle();
     }
-    a.recycle();
     // creating the key-drawable state provider, as we suppose to have the entire data now
     mDrawableStatesProvider =
         new KeyDrawableStateProvider(
@@ -595,10 +687,14 @@ public class AnyKeyboardViewBase extends View implements InputViewBinder, Pointe
     }
     setPadding(padding[0], padding[1], padding[2], padding[3]);
 
-    final Resources res = getResources();
-    final int viewWidth = (getWidth() > 0) ? getWidth() : res.getDisplayMetrics().widthPixels;
+    final int viewWidth = getThemeKeyboardWidth();
     mKeyboardDimens.setKeyboardMaxWidth(viewWidth - padding[0] - padding[2]);
     mPaint.setTextSize(mKeyTextSize);
+  }
+
+  /** The width, including padding, to lay out the keyboard for when a theme is set. */
+  protected int getThemeKeyboardWidth() {
+    return (getWidth() > 0) ? getWidth() : getResources().getDisplayMetrics().widthPixels;
   }
 
   @Override
@@ -637,211 +733,151 @@ public class AnyKeyboardViewBase extends View implements InputViewBinder, Pointe
       final int[] padding,
       final int localAttrId,
       final int remoteTypedArrayIndex) {
-    switch (localAttrId) {
-      case android.R.attr.background -> {
-        Drawable keyboardBackground = remoteTypedArray.getDrawable(remoteTypedArrayIndex);
-        if (keyboardBackground == null) return false;
-        mThemeOverlayCombiner.setThemeKeyboardBackground(keyboardBackground);
-        setBackground(mThemeOverlayCombiner.getThemeResources().getKeyboardBackground());
+    if (localAttrId == android.R.attr.background) {
+      Drawable keyboardBackground = remoteTypedArray.getDrawable(remoteTypedArrayIndex);
+      if (keyboardBackground == null) return false;
+      mThemeOverlayCombiner.setThemeKeyboardBackground(keyboardBackground);
+      setBackground(mThemeOverlayCombiner.getThemeResources().getKeyboardBackground());
+    } else if (localAttrId == android.R.attr.paddingLeft) {
+      padding[0] = remoteTypedArray.getDimensionPixelSize(remoteTypedArrayIndex, -1);
+      if (padding[0] == -1) return false;
+    } else if (localAttrId == android.R.attr.paddingTop) {
+      padding[1] = remoteTypedArray.getDimensionPixelSize(remoteTypedArrayIndex, -1);
+      if (padding[1] == -1) return false;
+    } else if (localAttrId == android.R.attr.paddingRight) {
+      padding[2] = remoteTypedArray.getDimensionPixelSize(remoteTypedArrayIndex, -1);
+      if (padding[2] == -1) return false;
+    } else if (localAttrId == android.R.attr.paddingBottom) {
+      padding[3] = remoteTypedArray.getDimensionPixelSize(remoteTypedArrayIndex, -1);
+      if (padding[3] == -1) return false;
+      mKeyboardDimens.setPaddingBottom(padding[3]);
+    } else if (localAttrId == com.anysoftkeyboard.api.R.attr.keyBackground) {
+      Drawable keyBackground = remoteTypedArray.getDrawable(remoteTypedArrayIndex);
+      if (keyBackground == null) {
+        return false;
+      } else {
+        mThemeOverlayCombiner.setThemeKeyBackground(keyBackground);
       }
-      case android.R.attr.paddingLeft -> {
-        padding[0] = remoteTypedArray.getDimensionPixelSize(remoteTypedArrayIndex, -1);
-        if (padding[0] == -1) return false;
+    } else if (localAttrId == com.anysoftkeyboard.api.R.attr.verticalCorrection) {
+      mOriginalVerticalCorrection =
+          remoteTypedArray.getDimensionPixelOffset(remoteTypedArrayIndex, -1);
+      if (mOriginalVerticalCorrection == -1) return false;
+    } else if (localAttrId == com.anysoftkeyboard.api.R.attr.keyTextSize) {
+      mKeyTextSize = remoteTypedArray.getDimensionPixelSize(remoteTypedArrayIndex, -1);
+      if (mKeyTextSize == -1) return false;
+      mKeyTextSize = mKeyTextSize * mKeysHeightFactor;
+      Logger.d(TAG, "AnySoftKeyboardTheme_keyTextSize " + mKeyTextSize);
+    } else if (localAttrId == com.anysoftkeyboard.api.R.attr.keyTextColor) {
+      ColorStateList keyTextColor = remoteTypedArray.getColorStateList(remoteTypedArrayIndex);
+      if (keyTextColor == null) {
+        keyTextColor =
+            new ColorStateList(
+                new int[][] {{0}},
+                new int[] {remoteTypedArray.getColor(remoteTypedArrayIndex, 0xFF000000)});
       }
-      case android.R.attr.paddingTop -> {
-        padding[1] = remoteTypedArray.getDimensionPixelSize(remoteTypedArrayIndex, -1);
-        if (padding[1] == -1) return false;
+      mThemeOverlayCombiner.setThemeTextColor(keyTextColor);
+    } else if (localAttrId == com.anysoftkeyboard.api.R.attr.labelTextSize) {
+      mLabelTextSize = remoteTypedArray.getDimensionPixelSize(remoteTypedArrayIndex, -1);
+      if (mLabelTextSize == -1) return false;
+      mLabelTextSize *= mKeysHeightFactor;
+    } else if (localAttrId == com.anysoftkeyboard.api.R.attr.keyboardNameTextSize) {
+      mKeyboardNameTextSize = remoteTypedArray.getDimensionPixelSize(remoteTypedArrayIndex, -1);
+      if (mKeyboardNameTextSize == -1) return false;
+      mKeyboardNameTextSize *= mKeysHeightFactor;
+    } else if (localAttrId == com.anysoftkeyboard.api.R.attr.keyboardNameTextColor) {
+      mThemeOverlayCombiner.setThemeNameTextColor(
+          remoteTypedArray.getColor(remoteTypedArrayIndex, Color.WHITE));
+    } else if (localAttrId == com.anysoftkeyboard.api.R.attr.shadowColor) {
+      mShadowColor = remoteTypedArray.getColor(remoteTypedArrayIndex, 0);
+    } else if (localAttrId == com.anysoftkeyboard.api.R.attr.shadowRadius) {
+      mShadowRadius = remoteTypedArray.getDimensionPixelOffset(remoteTypedArrayIndex, 0);
+    } else if (localAttrId == com.anysoftkeyboard.api.R.attr.shadowOffsetX) {
+      mShadowOffsetX = remoteTypedArray.getDimensionPixelOffset(remoteTypedArrayIndex, 0);
+    } else if (localAttrId == com.anysoftkeyboard.api.R.attr.shadowOffsetY) {
+      mShadowOffsetY = remoteTypedArray.getDimensionPixelOffset(remoteTypedArrayIndex, 0);
+    } else if (localAttrId == com.anysoftkeyboard.api.R.attr.backgroundDimAmount) {
+      mBackgroundDimAmount = remoteTypedArray.getFloat(remoteTypedArrayIndex, -1f);
+      if (mBackgroundDimAmount == -1f) return false;
+    } else if (localAttrId == com.anysoftkeyboard.api.R.attr.keyPreviewBackground) {
+      Drawable keyPreviewBackground = remoteTypedArray.getDrawable(remoteTypedArrayIndex);
+      if (keyPreviewBackground == null) return false;
+      mPreviewPopupTheme.setPreviewKeyBackground(keyPreviewBackground);
+    } else if (localAttrId == com.anysoftkeyboard.api.R.attr.keyPreviewTextColor) {
+      mPreviewPopupTheme.setPreviewKeyTextColor(
+          remoteTypedArray.getColor(remoteTypedArrayIndex, 0xFFF));
+    } else if (localAttrId == com.anysoftkeyboard.api.R.attr.keyPreviewTextSize) {
+      int keyPreviewTextSize = remoteTypedArray.getDimensionPixelSize(remoteTypedArrayIndex, -1);
+      if (keyPreviewTextSize == -1) return false;
+      keyPreviewTextSize = (int) (keyPreviewTextSize * mKeysHeightFactor);
+      mPreviewPopupTheme.setPreviewKeyTextSize(keyPreviewTextSize);
+    } else if (localAttrId == com.anysoftkeyboard.api.R.attr.keyPreviewLabelTextSize) {
+      int keyPreviewLabelTextSize =
+          remoteTypedArray.getDimensionPixelSize(remoteTypedArrayIndex, -1);
+      if (keyPreviewLabelTextSize == -1) return false;
+      keyPreviewLabelTextSize = (int) (keyPreviewLabelTextSize * mKeysHeightFactor);
+      mPreviewPopupTheme.setPreviewLabelTextSize(keyPreviewLabelTextSize);
+    } else if (localAttrId == com.anysoftkeyboard.api.R.attr.keyPreviewOffset) {
+      mPreviewPopupTheme.setVerticalOffset(
+          remoteTypedArray.getDimensionPixelOffset(remoteTypedArrayIndex, 0));
+    } else if (localAttrId == com.anysoftkeyboard.api.R.attr.previewAnimationType) {
+      int previewAnimationType = remoteTypedArray.getInteger(remoteTypedArrayIndex, -1);
+      if (previewAnimationType == -1) return false;
+      mPreviewPopupTheme.setPreviewAnimationType(previewAnimationType);
+    } else if (localAttrId == com.anysoftkeyboard.api.R.attr.keyTextStyle) {
+      int textStyle = remoteTypedArray.getInt(remoteTypedArrayIndex, 0);
+      switch (textStyle) {
+        case 0 -> mKeyTextStyle = Typeface.DEFAULT;
+        case 1 -> mKeyTextStyle = Typeface.DEFAULT_BOLD;
+        case 2 -> mKeyTextStyle = Typeface.defaultFromStyle(Typeface.ITALIC);
+        default -> mKeyTextStyle = Typeface.defaultFromStyle(textStyle);
       }
-      case android.R.attr.paddingRight -> {
-        padding[2] = remoteTypedArray.getDimensionPixelSize(remoteTypedArrayIndex, -1);
-        if (padding[2] == -1) return false;
-      }
-      case android.R.attr.paddingBottom -> {
-        padding[3] = remoteTypedArray.getDimensionPixelSize(remoteTypedArrayIndex, -1);
-        if (padding[3] == -1) return false;
-        mKeyboardDimens.setPaddingBottom(padding[3]);
-      }
-      case R.attr.keyBackground -> {
-        Drawable keyBackground = remoteTypedArray.getDrawable(remoteTypedArrayIndex);
-        if (keyBackground == null) {
-          return false;
-        } else {
-          mThemeOverlayCombiner.setThemeKeyBackground(keyBackground);
-        }
-      }
-      case R.attr.verticalCorrection -> {
-        mOriginalVerticalCorrection =
-            remoteTypedArray.getDimensionPixelOffset(remoteTypedArrayIndex, -1);
-        if (mOriginalVerticalCorrection == -1) return false;
-      }
-      case R.attr.keyTextSize -> {
-        mKeyTextSize = remoteTypedArray.getDimensionPixelSize(remoteTypedArrayIndex, -1);
-        if (mKeyTextSize == -1) return false;
-        mKeyTextSize = mKeyTextSize * mKeysHeightFactor;
-        Logger.d(TAG, "AnySoftKeyboardTheme_keyTextSize " + mKeyTextSize);
-      }
-      case R.attr.keyTextColor -> {
-        ColorStateList keyTextColor = remoteTypedArray.getColorStateList(remoteTypedArrayIndex);
-        if (keyTextColor == null) {
-          keyTextColor =
-              new ColorStateList(
-                  new int[][] {{0}},
-                  new int[] {remoteTypedArray.getColor(remoteTypedArrayIndex, 0xFF000000)});
-        }
-        mThemeOverlayCombiner.setThemeTextColor(keyTextColor);
-      }
-      case R.attr.labelTextSize -> {
-        mLabelTextSize = remoteTypedArray.getDimensionPixelSize(remoteTypedArrayIndex, -1);
-        if (mLabelTextSize == -1) return false;
-        mLabelTextSize *= mKeysHeightFactor;
-      }
-      case R.attr.keyboardNameTextSize -> {
-        mKeyboardNameTextSize = remoteTypedArray.getDimensionPixelSize(remoteTypedArrayIndex, -1);
-        if (mKeyboardNameTextSize == -1) return false;
-        mKeyboardNameTextSize *= mKeysHeightFactor;
-      }
-      case R.attr.keyboardNameTextColor ->
-          mThemeOverlayCombiner.setThemeNameTextColor(
-              remoteTypedArray.getColor(remoteTypedArrayIndex, Color.WHITE));
-      case R.attr.shadowColor -> mShadowColor = remoteTypedArray.getColor(remoteTypedArrayIndex, 0);
-      case R.attr.shadowRadius ->
-          mShadowRadius = remoteTypedArray.getDimensionPixelOffset(remoteTypedArrayIndex, 0);
-      case R.attr.shadowOffsetX ->
-          mShadowOffsetX = remoteTypedArray.getDimensionPixelOffset(remoteTypedArrayIndex, 0);
-      case R.attr.shadowOffsetY ->
-          mShadowOffsetY = remoteTypedArray.getDimensionPixelOffset(remoteTypedArrayIndex, 0);
-      case R.attr.backgroundDimAmount -> {
-        mBackgroundDimAmount = remoteTypedArray.getFloat(remoteTypedArrayIndex, -1f);
-        if (mBackgroundDimAmount == -1f) return false;
-      }
-      case R.attr.keyPreviewBackground -> {
-        Drawable keyPreviewBackground = remoteTypedArray.getDrawable(remoteTypedArrayIndex);
-        if (keyPreviewBackground == null) return false;
-        mPreviewPopupTheme.setPreviewKeyBackground(keyPreviewBackground);
-      }
-      case R.attr.keyPreviewTextColor ->
-          mPreviewPopupTheme.setPreviewKeyTextColor(
-              remoteTypedArray.getColor(remoteTypedArrayIndex, 0xFFF));
-      case R.attr.keyPreviewTextSize -> {
-        int keyPreviewTextSize = remoteTypedArray.getDimensionPixelSize(remoteTypedArrayIndex, -1);
-        if (keyPreviewTextSize == -1) return false;
-        keyPreviewTextSize = (int) (keyPreviewTextSize * mKeysHeightFactor);
-        mPreviewPopupTheme.setPreviewKeyTextSize(keyPreviewTextSize);
-      }
-      case R.attr.keyPreviewLabelTextSize -> {
-        int keyPreviewLabelTextSize =
-            remoteTypedArray.getDimensionPixelSize(remoteTypedArrayIndex, -1);
-        if (keyPreviewLabelTextSize == -1) return false;
-        keyPreviewLabelTextSize = (int) (keyPreviewLabelTextSize * mKeysHeightFactor);
-        mPreviewPopupTheme.setPreviewLabelTextSize(keyPreviewLabelTextSize);
-      }
-      case R.attr.keyPreviewOffset ->
-          mPreviewPopupTheme.setVerticalOffset(
-              remoteTypedArray.getDimensionPixelOffset(remoteTypedArrayIndex, 0));
-      case R.attr.previewAnimationType -> {
-        int previewAnimationType = remoteTypedArray.getInteger(remoteTypedArrayIndex, -1);
-        if (previewAnimationType == -1) return false;
-        mPreviewPopupTheme.setPreviewAnimationType(previewAnimationType);
-      }
-      case R.attr.keyTextStyle -> {
-        int textStyle = remoteTypedArray.getInt(remoteTypedArrayIndex, 0);
-        switch (textStyle) {
-          case 0 -> mKeyTextStyle = Typeface.DEFAULT;
-          case 1 -> mKeyTextStyle = Typeface.DEFAULT_BOLD;
-          case 2 -> mKeyTextStyle = Typeface.defaultFromStyle(Typeface.ITALIC);
-          default -> mKeyTextStyle = Typeface.defaultFromStyle(textStyle);
-        }
-        mPreviewPopupTheme.setKeyStyle(mKeyTextStyle);
-      }
-      case R.attr.keyHorizontalGap -> {
-        float themeHorizontalKeyGap =
-            remoteTypedArray.getDimensionPixelOffset(remoteTypedArrayIndex, -1);
-        if (themeHorizontalKeyGap == -1) return false;
-        mKeyboardDimens.setHorizontalKeyGap(themeHorizontalKeyGap);
-      }
-      case R.attr.keyVerticalGap -> {
-        float themeVerticalRowGap =
-            remoteTypedArray.getDimensionPixelOffset(remoteTypedArrayIndex, -1);
-        if (themeVerticalRowGap == -1) return false;
-        mKeyboardDimens.setVerticalRowGap(themeVerticalRowGap);
-      }
-      case R.attr.keyNormalHeight -> {
-        int themeNormalKeyHeight =
-            remoteTypedArray.getDimensionPixelOffset(remoteTypedArrayIndex, -1);
-        if (themeNormalKeyHeight == -1) return false;
-        mKeyboardDimens.setNormalKeyHeight(themeNormalKeyHeight);
-      }
-      case R.attr.keyLargeHeight -> {
-        int themeLargeKeyHeight =
-            remoteTypedArray.getDimensionPixelOffset(remoteTypedArrayIndex, -1);
-        if (themeLargeKeyHeight == -1) return false;
-        mKeyboardDimens.setLargeKeyHeight(themeLargeKeyHeight);
-      }
-      case R.attr.keySmallHeight -> {
-        int themeSmallKeyHeight =
-            remoteTypedArray.getDimensionPixelOffset(remoteTypedArrayIndex, -1);
-        if (themeSmallKeyHeight == -1) return false;
-        mKeyboardDimens.setSmallKeyHeight(themeSmallKeyHeight);
-      }
-      case R.attr.hintTextSize -> {
-        mHintTextSize = remoteTypedArray.getDimensionPixelSize(remoteTypedArrayIndex, -1);
-        if (mHintTextSize == -1) return false;
-        mHintTextSize *= mKeysHeightFactor;
-      }
-      case R.attr.hintTextColor ->
-          mThemeOverlayCombiner.setThemeHintTextColor(
-              remoteTypedArray.getColor(remoteTypedArrayIndex, 0xFF000000));
-      case R.attr.hintLabelVAlign ->
-          mThemeHintLabelVAlign = remoteTypedArray.getInt(remoteTypedArrayIndex, Gravity.BOTTOM);
-      case R.attr.hintLabelAlign ->
-          mThemeHintLabelAlign = remoteTypedArray.getInt(remoteTypedArrayIndex, Gravity.RIGHT);
-      case R.attr.keyTextCaseStyle ->
-          mTextCaseType = remoteTypedArray.getInt(remoteTypedArrayIndex, 0);
+      mPreviewPopupTheme.setKeyStyle(mKeyTextStyle);
+    } else if (localAttrId == com.anysoftkeyboard.api.R.attr.keyHorizontalGap) {
+      float themeHorizontalKeyGap =
+          remoteTypedArray.getDimensionPixelOffset(remoteTypedArrayIndex, -1);
+      if (themeHorizontalKeyGap == -1) return false;
+      mKeyboardDimens.setHorizontalKeyGap(themeHorizontalKeyGap);
+    } else if (localAttrId == com.anysoftkeyboard.api.R.attr.keyVerticalGap) {
+      float themeVerticalRowGap =
+          remoteTypedArray.getDimensionPixelOffset(remoteTypedArrayIndex, -1);
+      if (themeVerticalRowGap == -1) return false;
+      mKeyboardDimens.setVerticalRowGap(themeVerticalRowGap);
+    } else if (localAttrId == com.anysoftkeyboard.api.R.attr.keyNormalHeight) {
+      int themeNormalKeyHeight =
+          remoteTypedArray.getDimensionPixelOffset(remoteTypedArrayIndex, -1);
+      if (themeNormalKeyHeight == -1) return false;
+      mKeyboardDimens.setNormalKeyHeight(themeNormalKeyHeight);
+    } else if (localAttrId == com.anysoftkeyboard.api.R.attr.keyLargeHeight) {
+      int themeLargeKeyHeight = remoteTypedArray.getDimensionPixelOffset(remoteTypedArrayIndex, -1);
+      if (themeLargeKeyHeight == -1) return false;
+      mKeyboardDimens.setLargeKeyHeight(themeLargeKeyHeight);
+    } else if (localAttrId == com.anysoftkeyboard.api.R.attr.keySmallHeight) {
+      int themeSmallKeyHeight = remoteTypedArray.getDimensionPixelOffset(remoteTypedArrayIndex, -1);
+      if (themeSmallKeyHeight == -1) return false;
+      mKeyboardDimens.setSmallKeyHeight(themeSmallKeyHeight);
+    } else if (localAttrId == com.anysoftkeyboard.api.R.attr.hintTextSize) {
+      mHintTextSize = remoteTypedArray.getDimensionPixelSize(remoteTypedArrayIndex, -1);
+      if (mHintTextSize == -1) return false;
+      mHintTextSize *= mKeysHeightFactor;
+    } else if (localAttrId == com.anysoftkeyboard.api.R.attr.hintTextColor) {
+      mThemeOverlayCombiner.setThemeHintTextColor(
+          remoteTypedArray.getColor(remoteTypedArrayIndex, 0xFF000000));
+    } else if (localAttrId == com.anysoftkeyboard.api.R.attr.hintLabelVAlign) {
+      mThemeHintLabelVAlign = remoteTypedArray.getInt(remoteTypedArrayIndex, Gravity.BOTTOM);
+    } else if (localAttrId == com.anysoftkeyboard.api.R.attr.hintLabelAlign) {
+      mThemeHintLabelAlign = remoteTypedArray.getInt(remoteTypedArrayIndex, Gravity.RIGHT);
+    } else if (localAttrId == com.anysoftkeyboard.api.R.attr.keyTextCaseStyle) {
+      mTextCaseType = remoteTypedArray.getInt(remoteTypedArrayIndex, 0);
     }
     return true;
   }
 
   private boolean setKeyIconValueFromTheme(
-      KeyboardTheme theme,
+      @NonNull Context themeContext,
       TypedArray remoteTypeArray,
       final int localAttrId,
       final int remoteTypedArrayIndex) {
-    final int keyCode =
-        switch (localAttrId) {
-          case R.attr.iconKeyShift -> KeyCodes.SHIFT;
-          case R.attr.iconKeyControl -> KeyCodes.CTRL;
-          case R.attr.iconKeyAction -> KeyCodes.ENTER;
-          case R.attr.iconKeyBackspace -> KeyCodes.DELETE;
-          case R.attr.iconKeyCancel -> KeyCodes.CANCEL;
-          case R.attr.iconKeyGlobe -> KeyCodes.MODE_ALPHABET;
-          case R.attr.iconKeySpace -> KeyCodes.SPACE;
-          case R.attr.iconKeyTab -> KeyCodes.TAB;
-          case R.attr.iconKeyArrowDown -> KeyCodes.ARROW_DOWN;
-          case R.attr.iconKeyArrowLeft -> KeyCodes.ARROW_LEFT;
-          case R.attr.iconKeyArrowRight -> KeyCodes.ARROW_RIGHT;
-          case R.attr.iconKeyArrowUp -> KeyCodes.ARROW_UP;
-          case R.attr.iconKeyInputMoveHome -> KeyCodes.MOVE_HOME;
-          case R.attr.iconKeyInputMoveEnd -> KeyCodes.MOVE_END;
-          case R.attr.iconKeyMic -> KeyCodes.VOICE_INPUT;
-          case R.attr.iconKeySettings -> KeyCodes.SETTINGS;
-          case R.attr.iconKeyCondenseNormal -> KeyCodes.MERGE_LAYOUT;
-          case R.attr.iconKeyCondenseSplit -> KeyCodes.SPLIT_LAYOUT;
-          case R.attr.iconKeyCondenseCompactToRight -> KeyCodes.COMPACT_LAYOUT_TO_RIGHT;
-          case R.attr.iconKeyCondenseCompactToLeft -> KeyCodes.COMPACT_LAYOUT_TO_LEFT;
-          case R.attr.iconKeyClipboardCopy -> KeyCodes.CLIPBOARD_COPY;
-          case R.attr.iconKeyClipboardCut -> KeyCodes.CLIPBOARD_CUT;
-          case R.attr.iconKeyClipboardPaste -> KeyCodes.CLIPBOARD_PASTE;
-          case R.attr.iconKeyClipboardSelect -> KeyCodes.CLIPBOARD_SELECT_ALL;
-          case R.attr.iconKeyClipboardFineSelect -> KeyCodes.CLIPBOARD_SELECT;
-          case R.attr.iconKeyQuickTextPopup -> KeyCodes.QUICK_TEXT_POPUP;
-          case R.attr.iconKeyQuickText -> KeyCodes.QUICK_TEXT;
-          case R.attr.iconKeyUndo -> KeyCodes.UNDO;
-          case R.attr.iconKeyRedo -> KeyCodes.REDO;
-          case R.attr.iconKeyForwardDelete -> KeyCodes.FORWARD_DELETE;
-          case R.attr.iconKeyImageInsert -> KeyCodes.IMAGE_MEDIA_POPUP;
-          case R.attr.iconKeyClearQuickTextHistory -> KeyCodes.CLEAR_QUICK_TEXT_HISTORY;
-          default -> 0;
-        };
+    final int keyCode = ThemeAttributeKeyCodes.getKeyCodeForIconThemeAttribute(localAttrId);
     if (keyCode == 0) {
       if (BuildConfig.DEBUG) {
         throw new IllegalArgumentException(
@@ -854,7 +890,7 @@ public class AnyKeyboardViewBase extends View implements InputViewBinder, Pointe
       return false;
     } else {
       mKeysIconBuilders.put(
-          keyCode, DrawableBuilder.build(theme, remoteTypeArray, remoteTypedArrayIndex));
+          keyCode, DrawableBuilder.build(themeContext, remoteTypeArray, remoteTypedArrayIndex));
       Logger.d(
           TAG,
           "DrawableBuilders size is %d, newest key code %d for resId %d (at index %d)",
@@ -937,8 +973,9 @@ public class AnyKeyboardViewBase extends View implements InputViewBinder, Pointe
 
   private void calculateSwipeDistances() {
     final AnyKeyboard kbd = getKeyboard();
-    if (kbd == null) {
-      mSwipeYDistanceThreshold = 0;
+    if (kbd == null || kbd.getMinWidth() <= 0) {
+      // no keyboard yet - fall back to half the X threshold so a vertical swipe is still detected
+      mSwipeYDistanceThreshold = mSwipeXDistanceThreshold / 2;
     } else {
       mSwipeYDistanceThreshold =
           (int)
@@ -946,7 +983,7 @@ public class AnyKeyboardViewBase extends View implements InputViewBinder, Pointe
                   * (((float) kbd.getHeight()) / ((float) kbd.getMinWidth())));
     }
     mSwipeSpaceXDistanceThreshold = mSwipeXDistanceThreshold / 2;
-    mSwipeYDistanceThreshold = mSwipeYDistanceThreshold / 2;
+    mSwipeYDistanceThreshold = Math.max(mSwipeYDistanceThreshold / 2, 1);
   }
 
   /**
@@ -1771,6 +1808,10 @@ public class AnyKeyboardViewBase extends View implements InputViewBinder, Pointe
 
   public ThemeResourcesHolder getCurrentResourcesHolder() {
     return mThemeOverlayCombiner.getThemeResources();
+  }
+
+  public void setKeyTextColor(ColorStateList keyTextColor) {
+    mThemeOverlayCombiner.setThemeTextColor(keyTextColor);
   }
 
   /**

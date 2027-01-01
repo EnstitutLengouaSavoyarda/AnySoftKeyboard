@@ -15,6 +15,7 @@ import com.anysoftkeyboard.test.SharedPrefsHelper;
 import com.f2prateek.rx.preferences2.Preference;
 import com.google.common.io.Files;
 import io.reactivex.disposables.CompositeDisposable;
+import io.reactivex.observers.TestObserver;
 import java.io.BufferedWriter;
 import java.io.File;
 import java.nio.charset.StandardCharsets;
@@ -531,7 +532,7 @@ public class RxSharedPrefsTest {
   }
 
   @Test
-  @Config(sdk = Build.VERSION_CODES.M /*first version to require runtime permissions*/)
+  @Config(sdk = Build.VERSION_CODES.N /*runtime permissions required on API 23+*/)
   public void testDoesNotAutoApplyPrefFileIfNoPermission() throws Exception {
     final Application context = getApplicationContext();
     final File autoApplyFile =
@@ -557,7 +558,7 @@ public class RxSharedPrefsTest {
   }
 
   @Test
-  @Config(sdk = Build.VERSION_CODES.M /*first version to require runtime permissions*/)
+  @Config(sdk = Build.VERSION_CODES.N /*runtime permissions required on API 23+*/)
   public void testDoesNotAutoApplyPrefFileIfNoApplyFile() throws Exception {
     final Application context = getApplicationContext();
     final File autoApplyFile =
@@ -579,7 +580,7 @@ public class RxSharedPrefsTest {
   }
 
   @Test
-  @Config(sdk = Build.VERSION_CODES.M /*first version to require runtime permissions*/)
+  @Config(sdk = Build.VERSION_CODES.N /*runtime permissions required on API 23+*/)
   public void testDoesNotCrashOnException() throws Exception {
     final Application context = getApplicationContext();
     final File autoApplyFile =
@@ -607,7 +608,7 @@ public class RxSharedPrefsTest {
   }
 
   @Test
-  @Config(sdk = Build.VERSION_CODES.M /*first version to require runtime permissions*/)
+  @Config(sdk = Build.VERSION_CODES.N /*runtime permissions required on API 23+*/)
   public void testHappyPathAppliesIfWritePermissionAndHasFile() throws Exception {
     final Application context = getApplicationContext();
     final File autoApplyFile =
@@ -741,5 +742,43 @@ public class RxSharedPrefsTest {
 
     Assert.assertEquals(43, intAnswer.get());
     Assert.assertEquals("43", stringAnswer.get());
+  }
+
+  @Test
+  public void testGetIsUnlockedEmitsTrueImmediatelyWhenAlreadyUnlocked() {
+    Application application = getApplicationContext();
+    ShadowUserManager shadowUserManager =
+        Shadows.shadowOf(application.getSystemService(UserManager.class));
+    shadowUserManager.setUserUnlocked(true);
+
+    RxSharedPrefs underTest = new RxSharedPrefs(application, this::testRestoreFunction);
+    TestObserver<Boolean> observer = underTest.getIsUnlocked().test();
+    mCompositeDisposable.add(observer);
+
+    observer.assertValues(true);
+  }
+
+  @Test
+  public void testGetIsUnlockedEmitsFalseDuringDirectBootAndTrueOnUnlock() {
+    Application application = getApplicationContext();
+    ShadowUserManager shadowUserManager =
+        Shadows.shadowOf(application.getSystemService(UserManager.class));
+    shadowUserManager.setUserUnlocked(false);
+
+    RxSharedPrefs underTest = new RxSharedPrefs(application, this::testRestoreFunction);
+    TestObserver<Boolean> observer = underTest.getIsUnlocked().test();
+    mCompositeDisposable.add(observer);
+
+    observer.assertValues(false);
+
+    shadowUserManager.setUserUnlocked(true);
+    Shadows.shadowOf(application).getRegisteredReceivers().stream()
+        .filter(w -> w.intentFilter.hasAction(Intent.ACTION_USER_UNLOCKED))
+        .forEach(
+            w ->
+                w.broadcastReceiver.onReceive(
+                    application, new Intent(Intent.ACTION_USER_UNLOCKED)));
+
+    observer.assertValues(false, true);
   }
 }

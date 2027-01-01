@@ -36,6 +36,7 @@ import androidx.annotation.CallSuper;
 import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
 import androidx.annotation.StringRes;
+import androidx.annotation.VisibleForTesting;
 import androidx.annotation.XmlRes;
 import com.anysoftkeyboard.base.utils.Logger;
 import java.io.IOException;
@@ -85,6 +86,7 @@ public abstract class AddOnsFactory<E extends AddOn> {
 
   // NOTE: this should only be used when interacting with shared-prefs!
   private final String mPrefIdPrefix;
+  @Nullable private Configuration mLastConfiguration;
 
   protected AddOnsFactory(
       @NonNull Context context,
@@ -159,11 +161,67 @@ public abstract class AddOnsFactory<E extends AddOn> {
 
   public static void onConfigurationChanged(
       @NonNull Configuration newConfig, AddOnsFactory<?>... factories) {
+    updateFactoriesConfiguration(newConfig, false, factories);
+  }
+
+  /**
+   * Synchronizes all factories to {@code currentConfig} when a prior override exists or when the
+   * target configuration differs from the factory's base context configuration.
+   */
+  public static void syncConfiguration(
+      @NonNull Configuration currentConfig, AddOnsFactory<?>... factories) {
+    updateFactoriesConfiguration(currentConfig, true, factories);
+  }
+
+  private static void updateFactoriesConfiguration(
+      @NonNull Configuration newConfig, boolean onlyIfNeeded, AddOnsFactory<?>... factories) {
+    if (!AddOnImpl.isValidConfiguration(newConfig)) {
+      Logger.w(
+          "AddOnsFactory",
+          "Ignoring degenerate configuration: w=%d h=%d sw=%d dpi=%d",
+          newConfig.screenWidthDp,
+          newConfig.screenHeightDp,
+          newConfig.smallestScreenWidthDp,
+          newConfig.densityDpi);
+      return;
+    }
     for (AddOnsFactory<?> factory : factories) {
-      for (AddOn addOn : factory.mAddOns) {
-        if (addOn instanceof AddOnImpl) {
-          ((AddOnImpl) addOn).setNewConfiguration(newConfig);
+      if (factory != null) {
+        if (onlyIfNeeded) {
+          factory.syncConfigurationIfNeeded(newConfig);
+        } else {
+          factory.applyConfiguration(newConfig);
         }
+      }
+    }
+  }
+
+  private synchronized void syncConfigurationIfNeeded(@NonNull Configuration currentConfig) {
+    final boolean matchesBaseConfig =
+        mContext.getResources().getConfiguration().equals(currentConfig);
+    if (mLastConfiguration == null && matchesBaseConfig) {
+      return;
+    }
+    if (mLastConfiguration != null && mLastConfiguration.equals(currentConfig)) {
+      return;
+    }
+    if (matchesBaseConfig) {
+      mLastConfiguration = null;
+      for (AddOn addOn : mAddOnsById.values()) {
+        if (addOn instanceof AddOnImpl) {
+          ((AddOnImpl) addOn).resetConfiguration();
+        }
+      }
+      return;
+    }
+    applyConfiguration(currentConfig);
+  }
+
+  private synchronized void applyConfiguration(@NonNull Configuration newConfig) {
+    mLastConfiguration = new Configuration(newConfig);
+    for (AddOn addOn : mAddOnsById.values()) {
+      if (addOn instanceof AddOnImpl) {
+        ((AddOnImpl) addOn).setNewConfiguration(newConfig);
       }
     }
   }
@@ -365,6 +423,14 @@ public abstract class AddOnsFactory<E extends AddOn> {
       }
     }
 
+    if (mLastConfiguration != null) {
+      for (E addOn : mAddOnsById.values()) {
+        if (addOn instanceof AddOnImpl) {
+          ((AddOnImpl) addOn).setNewConfiguration(mLastConfiguration);
+        }
+      }
+    }
+
     // sorting the keyboards according to the requested
     // sort order (from minimum to maximum)
     Collections.sort(mAddOns, new AddOnsComparator(mContext.getPackageName()));
@@ -378,6 +444,11 @@ public abstract class AddOnsFactory<E extends AddOn> {
             new Intent(mReceiverInterface), PackageManager.GET_META_DATA);
 
     final List<E> externalAddOns = new ArrayList<>();
+
+    // Other installed AnySoftKeyboard builds export their bundled packs too. Those are keyboards,
+    // not add-on packs, and their add-ons share IDs with ours, which produces duplicate entries
+    // that toggle together.
+    final Set<String> otherImePackages = getOtherInputMethodPackages(mContext);
 
     for (final ResolveInfo receiver : broadcastReceivers) {
       if (receiver.activityInfo == null) {
@@ -399,6 +470,11 @@ public abstract class AddOnsFactory<E extends AddOn> {
         // Skipping external packages
         continue;
       }
+      if (otherImePackages.contains(receiver.activityInfo.packageName)) {
+        Logger.d(
+            mTag, "Skipping add-ons of another keyboard app %s", receiver.activityInfo.packageName);
+        continue;
+      }
       try {
         final Context externalPackageContext =
             mContext.createPackageContext(
@@ -413,6 +489,22 @@ public abstract class AddOnsFactory<E extends AddOn> {
     }
 
     return externalAddOns;
+  }
+
+  /** The packages, other than this app, that are input methods themselves. */
+  @VisibleForTesting
+  static Set<String> getOtherInputMethodPackages(@NonNull Context context) {
+    final PackageManager packageManager = context.getPackageManager();
+    final String ownPackageName = context.getPackageName();
+    final Set<String> packages = new HashSet<>();
+    for (final ResolveInfo ime :
+        packageManager.queryIntentServices(new Intent("android.view.InputMethod"), 0)) {
+      if (ime.serviceInfo != null
+          && !ownPackageName.equalsIgnoreCase(ime.serviceInfo.packageName)) {
+        packages.add(ime.serviceInfo.packageName);
+      }
+    }
+    return Collections.unmodifiableSet(packages);
   }
 
   private List<E> getAddOnsFromLocalResId(int addOnsResId) {

@@ -7,24 +7,25 @@ alwaysApply: true
 # Building
 
 - this project uses Bazel build system for TypeScript and some Java code.
+- Prefer wrapping official 3rd-party Bazel rules (e.g., `js_test`, `ts_project`, `java_junit5_test`) in repository macros (under `//js/` or `//tools/`) to enforce shared defaults such as CI phase `tags`, linters, and test flags. Use raw 3rd-party rules directly only for one-off targets where a shared macro adds indirection without shared defaults.
 - this project uses Gradle build system for Android related code (mostly under the forlder `/ime`, `/api` and `/addons`).
 - Prefer not adding new 3rd party dependencies.
 - Do not add 3rd-party dependencies without approval. If you have a solution that requires a new 3rd party, ask for an approval before implementing this solution.
 - Do not use the build task `build` in gradle! This task is usually not compatible with Android builds. Prefer using `assembleDebug`.
 - If you decide to write a temporary file (for example, a script or storing data) you should put it under the folder `scratch/` which is gitignored.
+- GitHub Actions jobs that invoke an AI agent with shell access MUST use `persist-credentials: false` on `actions/checkout` and isolate write tokens to deterministic post-agent steps.
 
 # Lint and Format
 
 - Before making any code change, provide a concise (1-2 sentences) explanation to the user of what is being changed and why.
 - don't try to fix linting or formatting issues, we have auto-fixers for that. This is applicable for _all_ code in the codebase.
 - You can run the auto-fixers with `bazel run //:format`. This is applicable for _all_ code in the codebase.
-- for Android code, you should also run `./gradle spotlessApply`, which had additional formating and linting.
 
 # Git Commit Guidelines
 
 Before creating a commit, always:
 
-1. Run formatters and linters: `bazel run //:format`. If the changed code is related to Android, also run `./gradlew spotlessApply`.
+1. Run formatters and linters: `bazel run //:format`.
 2. Run and verify that all relevant unit tests pass.
 
 ## Commit Message

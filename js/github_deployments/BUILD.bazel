@@ -1,6 +1,7 @@
 load("@aspect_rules_js//js:defs.bzl", "js_binary")
 load("//js:ts.bzl", "ts_library")
 load("//js:ts_test.bzl", "ts_test")
+load("//tools:linters.bzl", "buildifier_package_test")
 
 ts_library(
     name = "github_deployments_lib",
@@ -10,12 +11,21 @@ ts_library(
         "deployment_request.ts",
         "deployment_status.ts",
         "github_api.ts",
-        "index.ts",
     ],
     visibility = ["//visibility:private"],
     deps = [
         "//:node_modules/@actions/core",
         "//:node_modules/@actions/github",
+        "//:node_modules/@types/node",
+    ],
+)
+
+ts_library(
+    name = "cli",
+    srcs = ["index.ts"],
+    visibility = ["//visibility:private"],
+    deps = [
+        ":github_deployments_lib",
         "//:node_modules/@types/node",
         "//:node_modules/commander",
     ],
@@ -23,8 +33,11 @@ ts_library(
 
 js_binary(
     name = "github_deployments",
-    data = [":github_deployments_lib"],
-    entry_point = "index.js",
+    data = [
+        ":cli",
+        ":github_deployments_lib",
+    ],
+    entry_point = ":cli",
 )
 
 ts_test(
@@ -56,3 +69,5 @@ ts_test(
     entry_point = "deployment_request.test.ts",
     deps = [":github_deployments_lib"],
 )
+
+buildifier_package_test()

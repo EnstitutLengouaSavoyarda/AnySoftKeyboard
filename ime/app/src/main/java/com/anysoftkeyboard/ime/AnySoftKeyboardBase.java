@@ -20,7 +20,9 @@ import android.annotation.SuppressLint;
 import android.content.res.Configuration;
 import android.graphics.drawable.Drawable;
 import android.inputmethodservice.InputMethodService;
+import android.os.Build;
 import android.os.SystemClock;
+import android.util.DisplayMetrics;
 import android.view.Gravity;
 import android.view.KeyCharacterMap;
 import android.view.KeyEvent;
@@ -38,8 +40,10 @@ import android.widget.Toast;
 import androidx.annotation.CallSuper;
 import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
+import com.anysoftkeyboard.addons.AddOnImpl;
 import com.anysoftkeyboard.base.utils.GCUtils;
 import com.anysoftkeyboard.base.utils.Logger;
+import com.anysoftkeyboard.keyboards.AnyKeyboard;
 import com.anysoftkeyboard.keyboards.views.AnyKeyboardViewWithMiniKeyboard;
 import com.anysoftkeyboard.keyboards.views.KeyboardViewContainerView;
 import com.anysoftkeyboard.keyboards.views.OnKeyboardActionListener;
@@ -50,10 +54,13 @@ import com.menny.android.anysoftkeyboard.BuildConfig;
 import com.menny.android.anysoftkeyboard.R;
 import io.reactivex.disposables.CompositeDisposable;
 import java.util.List;
+import java.util.Objects;
 import net.evendanan.pixel.GeneralDialogController;
 
 public abstract class AnySoftKeyboardBase extends InputMethodService
-    implements OnKeyboardActionListener, GeneralDialogController.OnDialogStateChangedListener {
+    implements OnKeyboardActionListener,
+        GeneralDialogController.OnDialogStateChangedListener,
+        AnyKeyboard.HardKeyboardInputHandler {
   protected static final String TAG = "ASK";
 
   protected static final long ONE_FRAME_DELAY = 1000L / 60L;
@@ -80,7 +87,10 @@ public abstract class AnySoftKeyboardBase extends InputMethodService
       new ModifierKeyState(false /*does not support locked state*/);
 
   @NonNull protected final CompositeDisposable mInputSessionDisposables = new CompositeDisposable();
-  private int mOrientation;
+
+  @NonNull
+  private DisplayConfigurationSnapshot mDisplayConfig =
+      new DisplayConfigurationSnapshot(new Configuration());
 
   @Override
   @CallSuper
@@ -91,7 +101,15 @@ public abstract class AnySoftKeyboardBase extends InputMethodService
         BuildConfig.VERSION_NAME,
         BuildConfig.VERSION_CODE);
     super.onCreate();
-    mOrientation = getResources().getConfiguration().orientation;
+    final Configuration serviceConfig = getResources().getConfiguration();
+    final DisplayMetrics serviceMetrics = getResources().getDisplayMetrics();
+    final Configuration syncConfig =
+        AddOnImpl.isValidConfiguration(serviceConfig)
+                && AddOnImpl.isValidDisplayMetrics(serviceMetrics)
+            ? serviceConfig
+            : getApplicationContext().getResources().getConfiguration();
+    ((AnyApplication) getApplication()).syncConfigurationToAllAddOns(syncConfig);
+    mDisplayConfig = new DisplayConfigurationSnapshot(syncConfig);
     if (!BuildConfig.DEBUG && DeveloperUtils.hasTracingRequested(getApplicationContext())) {
       try {
         DeveloperUtils.startTracing();
@@ -213,25 +231,48 @@ public abstract class AnySoftKeyboardBase extends InputMethodService
 
   @Override
   public void onConfigurationChanged(Configuration newConfig) {
+    if (!AddOnImpl.isValidConfiguration(newConfig)
+        || !AddOnImpl.isValidDisplayMetrics(getResources().getDisplayMetrics())) {
+      Logger.w(
+          TAG,
+          "Ignoring degenerate configuration in onConfigurationChanged: w=%d h=%d sw=%d dpi=%d",
+          newConfig != null ? newConfig.screenWidthDp : -1,
+          newConfig != null ? newConfig.screenHeightDp : -1,
+          newConfig != null ? newConfig.smallestScreenWidthDp : -1,
+          newConfig != null ? newConfig.densityDpi : -1);
+      super.onConfigurationChanged(newConfig);
+      return;
+    }
     ((AnyApplication) getApplication()).setNewConfigurationToAllAddOns(newConfig);
     super.onConfigurationChanged(newConfig);
-    if (newConfig.orientation != mOrientation) {
-      var lastOrientation = mOrientation;
-      mOrientation = newConfig.orientation;
-      onOrientationChanged(lastOrientation, mOrientation);
+    final DisplayConfigurationSnapshot previousConfig = mDisplayConfig;
+    final DisplayConfigurationSnapshot nextConfig = new DisplayConfigurationSnapshot(newConfig);
+    mDisplayConfig = nextConfig;
+    if (nextConfig.orientation != previousConfig.orientation) {
+      onOrientationChanged(previousConfig.orientation, nextConfig.orientation);
+    }
+    if (!nextConfig.hasSameSizeOrDensity(previousConfig)) {
+      onDisplaySizeOrDensityChanged();
     }
   }
 
   protected int getCurrentOrientation() {
-    // must use the current configuration, since mOrientation may lag a bit.
+    // must use the current configuration, since mDisplayConfig may lag a bit.
     return getResources().getConfiguration().orientation;
   }
 
   @CallSuper
   protected void onOrientationChanged(int oldOrientation, int newOrientation) {}
 
+  @CallSuper
+  protected void onDisplaySizeOrDensityChanged() {}
+
   private void updateSoftInputWindowLayoutParameters() {
-    final Window window = getWindow().getWindow();
+    // the soft-input window is created in onCreate, but its Dialog may already be gone or
+    // its DecorView detached (for example after the display was taken over by Android-Auto).
+    // Touching the window in that state throws.
+    final Window window = getWindow() == null ? null : getWindow().getWindow();
+    if (window == null) return;
     // Override layout parameters to expand {@link SoftInputWindow} to the entire screen.
     // See {@link InputMethodService#setinputView(View)} and
     // {@link SoftInputWindow#updateWidthHeight(WindowManager.LayoutParams)}.
@@ -322,19 +363,47 @@ public abstract class AnySoftKeyboardBase extends InputMethodService
     while (handleCloseRequest()) {
       Logger.i(TAG, "Still have stuff to close. Trying handleCloseRequest again.");
     }
-    super.hideWindow();
+    try {
+      super.hideWindow();
+    } catch (IllegalArgumentException notAttached) {
+      // InputMethodService.hideWindow() re-configures the soft-input window, and
+      // WindowManagerGlobal throws "View ... not attached to window manager" when the
+      // DecorView was never attached (e.g. the IME was asked to show while a car display
+      // was active). The window is unusable in that state, so there is nothing to hide;
+      // swallowing this keeps the IME service (and its onDestroy) alive.
+      Logger.w(
+          TAG,
+          notAttached,
+          "Input window is not attached to the window manager; ignoring hide request");
+    }
+  }
+
+  /**
+   * Hides the keyboard in response to a direct user gesture (e.g. swipe-down-to-hide).
+   *
+   * <p>On Android 11+ this additionally calls {@link #requestHideSelf(int)}, which routes the hide
+   * request through the system so the focused client's soft-input state is updated too. A plain
+   * {@link #hideWindow()} only hides the IME window locally; on Android 15+ (refactored insets
+   * controller) the system then re-shows the IME shortly after, because the client still believes
+   * the IME is visible.
+   */
+  protected void hideKeyboardFromUserGesture() {
+    hideWindow();
+    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+      requestHideSelf(0);
+    }
   }
 
   @Override
   public void onDestroy() {
-    mInputSessionDisposables.dispose();
-    if (getInputView() != null) getInputView().onViewNotRequired();
-    mInputView = null;
     if (mBackCallbackToken != null) {
       AnyApplication.getDeviceSpecific()
           .unregisterBackGestureHandler(getWindow(), mBackCallbackToken);
       mBackCallbackToken = null;
     }
+    mInputSessionDisposables.dispose();
+    if (getInputView() != null) getInputView().onViewNotRequired();
+    mInputView = null;
 
     super.onDestroy();
   }
@@ -448,5 +517,47 @@ public abstract class AnySoftKeyboardBase extends InputMethodService
   public void onCancel() {
     // the user released their finger outside of any key... okay. I have nothing to do about
     // that.
+  }
+
+  /** Immutable snapshot of display configuration fields tracked for layout/cache invalidation. */
+  private static final class DisplayConfigurationSnapshot {
+    final int orientation;
+    final int densityDpi;
+    final int screenWidthDp;
+    final int screenHeightDp;
+    final int smallestScreenWidthDp;
+
+    DisplayConfigurationSnapshot(@NonNull Configuration config) {
+      this.orientation = config.orientation;
+      this.densityDpi = config.densityDpi;
+      this.screenWidthDp = config.screenWidthDp;
+      this.screenHeightDp = config.screenHeightDp;
+      this.smallestScreenWidthDp = config.smallestScreenWidthDp;
+    }
+
+    boolean hasSameSizeOrDensity(@NonNull DisplayConfigurationSnapshot other) {
+      return densityDpi == other.densityDpi
+          && screenWidthDp == other.screenWidthDp
+          && screenHeightDp == other.screenHeightDp
+          && smallestScreenWidthDp == other.smallestScreenWidthDp;
+    }
+
+    @Override
+    public boolean equals(Object other) {
+      if (this == other) {
+        return true;
+      }
+      if (!(other instanceof DisplayConfigurationSnapshot)) {
+        return false;
+      }
+      final DisplayConfigurationSnapshot that = (DisplayConfigurationSnapshot) other;
+      return orientation == that.orientation && hasSameSizeOrDensity(that);
+    }
+
+    @Override
+    public int hashCode() {
+      return Objects.hash(
+          orientation, densityDpi, screenWidthDp, screenHeightDp, smallestScreenWidthDp);
+    }
   }
 }

@@ -53,16 +53,16 @@ export class DeploymentRequestProcessor {
     const request = {
       owner: this.owner,
       repo: this.repo,
-      sha: sha,
-      ref: refname,
+      ref: sha,
       task: stepIndex === 0 ? 'deploy' : 'deploy:migration',
       auto_merge: false,
       environment: environmentToDeploy,
       description: `Deployment for '${environmentToDeploy}' from ('${previousEnvironment}').`,
-      required_contexts: ['all-green-requirement'],
+      required_contexts: ['post-merge-all-green'],
       payload: {
         environments_to_kill: environmentsToKill,
         previous_environment: previousEnvironment,
+        refname: refname,
       },
     };
     console.log(`Will create a deployment in github with for step ${stepIndex}:\n${JSON.stringify(request)}`);

@@ -17,11 +17,9 @@
 package com.anysoftkeyboard.devicespecific;
 
 import android.app.Dialog;
-import android.content.Context;
+import android.inputmethodservice.InputMethodService;
 import android.os.IBinder;
-import android.os.Vibrator;
 import android.text.TextUtils;
-import android.view.GestureDetector;
 import android.view.inputmethod.CorrectionInfo;
 import android.view.inputmethod.InputConnection;
 import android.view.inputmethod.InputMethodManager;
@@ -33,15 +31,11 @@ import com.anysoftkeyboard.keyboards.KeyboardAddOnAndBuilder;
 import java.util.ArrayList;
 import java.util.List;
 
-public class DeviceSpecificV15 implements DeviceSpecific {
+// Unsupported API level
+public abstract class DeviceSpecificV15 implements DeviceSpecific {
   @Override
   public String getApiLevel() {
     return "DeviceSpecificV15";
-  }
-
-  @Override
-  public GestureDetector createGestureDetector(Context appContext, AskOnGestureListener listener) {
-    return new AskV8GestureDetector(appContext, listener);
   }
 
   @Override
@@ -53,9 +47,17 @@ public class DeviceSpecificV15 implements DeviceSpecific {
   }
 
   @Override
-  public final void reportInputMethodSubtypes(
+  public void reportInputMethodSubtypes(
       @NonNull InputMethodManager inputMethodManager,
       @NonNull String imeId,
+      @NonNull List<KeyboardAddOnAndBuilder> builders) {
+    final List<InputMethodSubtype> subtypes = buildInputMethodSubtypes(builders);
+    inputMethodManager.setAdditionalInputMethodSubtypes(
+        imeId, subtypes.toArray(new InputMethodSubtype[0]));
+  }
+
+  @NonNull
+  protected List<InputMethodSubtype> buildInputMethodSubtypes(
       @NonNull List<KeyboardAddOnAndBuilder> builders) {
     List<InputMethodSubtype> subtypes = new ArrayList<>();
     for (KeyboardAddOnAndBuilder builder : builders) {
@@ -66,7 +68,7 @@ public class DeviceSpecificV15 implements DeviceSpecific {
           builder.getKeyboardLocale());
       final String locale = builder.getKeyboardLocale();
       if (TextUtils.isEmpty(locale)) continue;
-      InputMethodSubtype subtype = createSubtype(locale, builder.getId());
+      InputMethodSubtype subtype = createSubtype(locale, builder.getId(), builder.getName());
       Logger.d(
           "reportInputMethodSubtypes",
           "created subtype for %s with hash %s",
@@ -74,34 +76,31 @@ public class DeviceSpecificV15 implements DeviceSpecific {
           subtype);
       subtypes.add(subtype);
     }
-    inputMethodManager.setAdditionalInputMethodSubtypes(
-        imeId, subtypes.toArray(new InputMethodSubtype[0]));
+    return subtypes;
   }
 
   @Override
-  public void reportCurrentInputMethodSubtypes(
+  public boolean reportCurrentInputMethodSubtypes(
+      @NonNull InputMethodService inputMethodService,
       @NonNull InputMethodManager inputMethodManager,
       @NonNull String imeId,
-      @NonNull IBinder token,
+      @Nullable IBinder token,
       @Nullable String keyboardLocale,
-      @NonNull CharSequence keyboardId) {
-    if (keyboardLocale != null)
+      @NonNull CharSequence keyboardId,
+      @Nullable CharSequence keyboardName) {
+    if (!TextUtils.isEmpty(keyboardLocale) && token != null) {
       inputMethodManager.setInputMethodAndSubtype(
-          token, imeId, createSubtype(keyboardLocale, keyboardId));
+          token, imeId, createSubtype(keyboardLocale, keyboardId, keyboardName));
+      return true;
+    }
+    return false;
   }
 
-  @Override
-  public Clipboard createClipboard(@NonNull Context applicationContext) {
-    return new ClipboardV11(applicationContext);
-  }
-
-  protected InputMethodSubtype createSubtype(String locale, CharSequence keyboardId) {
+  protected InputMethodSubtype createSubtype(
+      @NonNull String locale,
+      @NonNull CharSequence keyboardId,
+      @Nullable CharSequence keyboardName) {
     return new InputMethodSubtype(0, 0, locale, "", keyboardId.toString(), false, false);
-  }
-
-  @Override
-  public PressVibrator createPressVibrator(@NonNull Vibrator vibe) {
-    return new PressVibratorV1(vibe);
   }
 
   @Override

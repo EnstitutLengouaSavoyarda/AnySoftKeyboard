@@ -25,6 +25,7 @@ import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
 import androidx.annotation.VisibleForTesting;
 import com.anysoftkeyboard.addons.AddOn;
+import com.anysoftkeyboard.base.utils.Logger;
 import com.anysoftkeyboard.dictionaries.WordComposer;
 import com.anysoftkeyboard.keyboards.AnyKeyboard;
 import com.anysoftkeyboard.keyboards.Keyboard;
@@ -86,17 +87,26 @@ public abstract class AnySoftKeyboardKeyboardTagsSearcher extends AnySoftKeyboar
 
   @Override
   public void onDestroy() {
-    super.onDestroy();
     mSharedPrefsNotToUse.unregisterOnSharedPreferenceChangeListener(mUpdatedPrefKeysListener);
+    super.onDestroy();
   }
 
   @VisibleForTesting
   protected void updateTagExtractor(boolean enabled) {
-    if (enabled && !mTagsExtractor.isEnabled()) {
-      setupTagsSearcher();
-    } else {
+    final boolean wasEnabled = mTagsExtractor.isEnabled();
+    if (enabled) {
+      if (!wasEnabled) {
+        setupTagsSearcher();
+      }
+    } else if (wasEnabled) {
       setTagsSearcher(TagsExtractorImpl.NO_OP);
     }
+    Logger.d(
+        TAG,
+        "updateTagExtractor: requested=%s, wasEnabled=%s, nowEnabled=%s",
+        enabled,
+        wasEnabled,
+        mTagsExtractor.isEnabled());
   }
 
   private void setupTagsSearcher() {
@@ -109,8 +119,16 @@ public abstract class AnySoftKeyboardKeyboardTagsSearcher extends AnySoftKeyboar
   }
 
   private void setTagsSearcher(@NonNull TagsExtractor extractor) {
+    if (mTagsExtractor != extractor) {
+      mTagsExtractor.close();
+    }
     mTagsExtractor = extractor;
     getSuggest().setTagsSearcher(mTagsExtractor);
+  }
+
+  @Override
+  protected boolean isTagsSearchEnabled() {
+    return mTagsExtractor.isEnabled();
   }
 
   @Nullable

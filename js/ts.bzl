@@ -1,9 +1,11 @@
 """Helpers for testing"""
 
 load("@aspect_rules_ts//ts:defs.bzl", "ts_project")
-load("//tools:linters.bzl", "eslint_test")
+load("//tools:linters.bzl", "oxlint_test")
+load(":oxc_emitter.bzl", "oxc_emit_dts")
+load(":swc_emit_js.bzl", "swc_emit_js")
 
-def ts_library(name, srcs, deps, **kwargs):
+def ts_library(name, srcs, deps, tags = None, **kwargs):
     """
     A macro to create a ts_project target.
 
@@ -11,23 +13,31 @@ def ts_library(name, srcs, deps, **kwargs):
         name: The name of the target to create.
         srcs: The set of sources.
         deps: The needed dependencies.
+        tags: Optional list of Bazel tags for test filtering (defaults to ["ci:premerge", "ci:merge_queue"]).
         **kwargs: To pass to ts_project.
     """
+    if tags == None:
+        tags = ["ci:premerge", "ci:merge_queue"]
 
     # https://github.com/aspect-build/rules_ts/blob/main/docs/rules.md#ts_project
     ts_project(
         name = name,
         srcs = srcs,
-        transpiler = "tsc",
+        transpiler = swc_emit_js,
         declaration = True,
+        declaration_transpiler = oxc_emit_dts,
+        isolated_typecheck = True,
+        tsc = "//js:bun_check",
         tsconfig = "//:tsconfig",
         deps = deps,
-        **kwargs
+        tags = tags,
+        **kwargs,
     )
 
-    eslint_test(
-        name = "{}_eslint_test".format(name),
+    oxlint_test(
+        name = "{}_oxlint_test".format(name),
         srcs = [name],
         testonly = True,
         size = "small",
+        tags = ["ci:premerge"],
     )
