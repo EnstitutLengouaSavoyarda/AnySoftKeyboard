@@ -8,3 +8,14 @@ Include four keyboard layouts, AZERTY, QWERTY, BÉPO and Ergo-L, with many symbo
 
 This is an expansion language pack for AnySoftKeyboard.
 Install AnySoftKeyboard first, and then select the Arpitan keyboard from AnySoftKeyboard Settings -> Languages -> Keyboards menu.
+
+Pack de langue Arpitan
+
+Fonctionnalités :
+
+Dictionnaire arpitan basé sur AOSP - https://android.googlesource.com/platform/packages/inputmethods/LatinIME/+/master/dictionaries/
+
+Comprend quatre dispositions de clavier, AZERTY, QWERTY, BÉPO et Ergo-L, avec de nombreux symboles et un accès rapide à l'apostrophe et au tiret.
+
+Il s'agit d'un pack de langue d'extension pour AnySoftKeyboard.
+Installez d'abord AnySoftKeyboard, puis sélectionnez le clavier Arpitan dans le menu Paramètres d'AnySoftKeyboard -> Langues -> Claviers.
