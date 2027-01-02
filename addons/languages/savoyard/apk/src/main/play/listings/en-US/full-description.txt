@@ -1,21 +1,43 @@
-Savoyard Language pack
+Balot de lengoua savoyârda
+
+Fonccionalitâts
+
+Diccionèro savoyârd fondâ sur les ressôrses d’AOSP.
+Quatro disposicions de cllaviér (AZERTY, QWERTY, BÉPO et Ergo-L), avouéc de nombrox simbolos et un accès rapido a l’apostrofa et u trèt d’union.
+Ceti balot linguistico est una èxtension por AnySoftKeyboard.
+
+Enstalâd d’abôrd AnySoftKeyboard, pués sèlèccionâd lo cllaviér savoyârd dens lo prim Paramètros → Lengoues → Cllaviérs d’AnySoftKeyboard.
+
+
+Pack de langue savoyard
+
+Fonctionnalités
+
+Dictionnaire savoyard basé sur les ressources d’AOSP.
+Quatre dispositions de clavier (AZERTY, QWERTY, BÉPO et Ergo-L), avec de nombreux symboles et un accès rapide à l’apostrophe et au trait d’union.
+Ce pack linguistique est une extension pour AnySoftKeyboard.
+
+Installez d’abord AnySoftKeyboard, puis sélectionnez le clavier savoyard dans le menu Paramètres → Langues → Claviers d’AnySoftKeyboard.
+
+
+Pacchetto linguistico savoiardo
+
+Funzionalità
+
+Dizionario savoiardo basato sulle risorse di AOSP.
+Quattro layout di tastiera (AZERTY, QWERTY, BÉPO ed Ergo-L), con numerosi simboli e accesso rapido all’apostrofo e al trattino.
+Questo pacchetto linguistico è un’estensione per AnySoftKeyboard.
+
+Installa prima AnySoftKeyboard, quindi seleziona la tastiera savoiarda nel menu Impostazioni → Lingue → Tastiere di AnySoftKeyboard.
+
+
+Savoyan Language pack
 
 Features:
 
-Savoyard dictionary based on AOSP - https://android.googlesource.com/platform/packages/inputmethods/LatinIME/+/master/dictionaries/
+Savoyan dictionary based on AOSP - https://android.googlesource.com/platform/packages/inputmethods/LatinIME/+/master/dictionaries/
 
-Include four keyboard layouts, AZERTY, QWERTY, BÉPO and Ergo-L, with many symbols and rapid acces to apostrophe and hyphen.
-
+Include four keyboard layouts, AZERTY, QWERTY, BÉPO and Ergo-L, with many symbols and rapid access to apostrophe and hyphen.
 This is an expansion language pack for AnySoftKeyboard.
-Install AnySoftKeyboard first, and then select the Savoyard keyboard from AnySoftKeyboard Settings -> Languages -> Keyboards menu.
 
-Pack de langue Savoyard
-
-Fonctionnalités :
-
-Dictionnaire savoyard basé sur AOSP - https://android.googlesource.com/platform/packages/inputmethods/LatinIME/+/master/dictionaries/
-
-Comprend quatre dispositions de clavier, AZERTY, QWERTY, BÉPO et Ergo-L, avec de nombreux symboles et un accès rapide à l'apostrophe et au tiret.
-
-Il s'agit d'un pack de langue d'extension pour AnySoftKeyboard.
-Installez d'abord AnySoftKeyboard, puis sélectionnez le clavier Savoyard dans le menu Paramètres d'AnySoftKeyboard -> Langues -> Claviers.
+Install AnySoftKeyboard first, and then select the Savoyan keyboard from AnySoftKeyboard Settings -> Languages -> Keyboards menu.
