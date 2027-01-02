@@ -1,0 +1,3 @@
+
+Updated Savoyard language pack :
+ - Initial add of dictionary and keyboard
